@@ -1,3 +1,5 @@
+import { expandBounds } from './diorama/utils/cameraMath.js';
+
 /**
  * Valores por defecto del visor. Los límites del territorio son provisionales
  * (pendientes con el cliente) y deben coincidir con los del relieve de la
@@ -5,7 +7,7 @@
  */
 const DEFAULT_BOUNDS = [
   [-71.855, -37.7672],
-  [-71.75374, -37.672],
+  [-71.725, -37.672],
 ];
 
 /**
@@ -35,6 +37,9 @@ function toBounds(value) {
  *
  * @param {Record<string, string | undefined>} env
  */
+/* Margen (km) alrededor de la maqueta detallada donde también se aceptan lugares. */
+export const POI_MARGIN_KM = 2;
+
 export function buildConfig(env) {
   return {
     /*
@@ -44,6 +49,12 @@ export function buildConfig(env) {
      */
     initialView: { center: [-71.801, -37.724], range: 5_200, heading: 0, pitch: -33 },
     maxBounds: toBounds(env.VITE_MAP_BOUNDS) ?? DEFAULT_BOUNDS,
+    /*
+     * Dónde puede haber lugares: la maqueta detallada más un borde de POI_MARGIN_KM sobre
+     * el relieve de contexto (un lugar a pocos pasos del borde no queda fuera).
+     * Debe coincidir con el margen de la API (admin.routes.js).
+     */
+    poiBounds: expandBounds(toBounds(env.VITE_MAP_BOUNDS) ?? DEFAULT_BOUNDS, POI_MARGIN_KM),
     minRange: 150,
     maxRange: 12_000,
     /*
@@ -65,4 +76,32 @@ export function buildConfig(env) {
   };
 }
 
+/**
+ * Pone sobre `target` la configuración guardada en el panel (segundos y
+ * textos, ver /api/settings). Las claves ausentes conservan el valor del build.
+ *
+ * @param {ReturnType<typeof buildConfig>} target
+ * @param {{ restS?: number, idleTimeoutS?: number, idleWarningS?: number,
+ *   attractDelayS?: number, publicUrl?: string, kioskWifi?: string }} saved
+ */
+export function applySettings(target, saved) {
+  const ms = (seconds) => (Number.isFinite(seconds) ? seconds * 1000 : undefined);
+  const values = {
+    restDelayMs: ms(saved.restS),
+    idleTimeoutMs: ms(saved.idleTimeoutS),
+    idleWarningMs: ms(saved.idleWarningS),
+    attractDelayMs: ms(saved.attractDelayS),
+    publicUrl: typeof saved.publicUrl === 'string' ? saved.publicUrl : undefined,
+    kioskWifi: typeof saved.kioskWifi === 'string' ? saved.kioskWifi : undefined,
+  };
+  for (const [key, value] of Object.entries(values)) if (value !== undefined) target[key] = value;
+}
+
 export const config = buildConfig(import.meta.env);
+
+/*
+ * Pantalla de teléfono: angosta (vertical) o táctil y baja (un teléfono en horizontal,
+ * 844 × 390). Sin la segunda parte, un teléfono girado cargaba la interfaz del kiosco.
+ * El kiosco de 55" es táctil pero alto, así que no entra.
+ */
+export const PHONE_QUERY = '(max-width: 820px), (pointer: coarse) and (max-height: 600px)';

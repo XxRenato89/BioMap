@@ -110,3 +110,15 @@ describe('mergeByMaterial', () => {
     expect(modelKindFor('Camping Los Notros', undefined, 'no-existe')).toBe('camping');
   });
 });
+
+describe('surfacePattern', () => {
+  it('gives wood, roofs and the rest their finish, and leaves glass, water and metal alone', async () => {
+    const { surfacePattern } = await import('./materials.js');
+    expect(surfacePattern('placeWood', {})).toBe('wood');
+    expect(surfacePattern('breweryRoof', {})).toBe('roof');
+    expect(surfacePattern('concrete', {})).toBe('grain');
+    expect(surfacePattern('glass', {})).toBe('none');
+    expect(surfacePattern('pond', { transparent: true })).toBe('none');
+    expect(surfacePattern('metal', { metalness: 0.5 })).toBe('none');
+  });
+});

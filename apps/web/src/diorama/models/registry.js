@@ -11,6 +11,7 @@ import { buildArboretum } from './arboretum.js';
 import { buildPowerhouse } from './powerhouse.js';
 import { buildTrailhead } from './trailhead.js';
 import { buildBeach, buildCampsite } from './beach.js';
+import { buildBrewery } from './brewery.js';
 import { mergeByMaterial } from './merge.js';
 import {
   buildForestTrail,
@@ -49,6 +50,8 @@ export const METERS_PER_UNIT = {
   trailhead: 3 * MODEL_SCALE_MULTIPLIER,
   beach: 5 * MODEL_SCALE_MULTIPLIER,
   campsite: 4.5 * MODEL_SCALE_MULTIPLIER,
+  /* Galpón de ~20 m de largo (6 unidades). */
+  brewery: 3.5 * MODEL_SCALE_MULTIPLIER,
 };
 
 /**
@@ -80,6 +83,7 @@ export const BUILDERS = {
   trailhead: buildTrailhead,
   beach: buildBeach,
   campsite: buildCampsite,
+  brewery: buildBrewery,
 };
 
 /*
@@ -89,6 +93,7 @@ export const BUILDERS = {
 export const KEYWORDS = [
   /* Lugares reales de Angostura con modelo propio (antes que las palabras genéricas). */
   [/parque angostura/i, 'forestTrail'],
+  [/cervecer[ií]a|brewery|patio cervecero/i, 'brewery'],
   [/mirador central angostura/i, 'meshDeck'],
   [/calvario|san sebasti[aá]n/i, 'sanctuary'],
   [/playa|balneario/i, 'beach'],

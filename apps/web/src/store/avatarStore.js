@@ -20,8 +20,14 @@ export const useAvatarStore = create((set, get) => ({
   lastArrivedPoint: null,
   currentPosition: new Vector3(0, 0, 0),
   skipRequested: false,
+  /* Lugar secreto recién encontrado al pasar: { name, at } o null (ver DiscoveryToast). */
+  discovery: null,
 
   setMode: (mode) => set({ mode }),
+
+  /** Avisa un hallazgo sin detener a Quibar: el aviso se va solo. */
+  announceDiscovery: (name) => set({ discovery: { name, at: Date.now() } }),
+  clearDiscovery: () => set({ discovery: null }),
 
   setTargetPoint: (point) =>
     set({

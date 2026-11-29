@@ -1,6 +1,6 @@
 import { ArrowRight, Globe, Rotate3d, Smartphone, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Curiosity from '../../components/Curiosity.jsx';
 import Facts from '../../components/Facts.jsx';
@@ -11,7 +11,8 @@ import { getPoiIcon } from '../../map/poiIcon.jsx';
 import { usePointDetail } from '../../hooks/useApi.js';
 import { layerName } from '../../i18n/index.js';
 import { useUserStore } from '../../store/userStore.js';
-import PanoramaViewer from './PanoramaViewer.jsx';
+/* El visor 360° (110 KB) se baja solo al abrir esa pestaña, como en el teléfono. */
+const PanoramaViewer = lazy(() => import('./PanoramaViewer.jsx'));
 
 const NO_IMAGES = [];
 
@@ -100,7 +101,9 @@ export default function PointSheet({
     >
       <div className="relative flex-[0_0_40%] bg-forest overflow-hidden">
         {tab === '360' && panorama ? (
-          <PanoramaViewer url={panorama.url} label={t('sheet.panorama', { name })} />
+          <Suspense fallback={null}>
+            <PanoramaViewer url={panorama.url} label={t('sheet.panorama', { name })} />
+          </Suspense>
         ) : photos.length > 0 ? (
           <ImageGallery
             images={photos}

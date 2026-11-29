@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadTier, parseQuality, saveTier, stepTier, TIERS } from './quality.js';
+import { guessTier, loadTier, parseQuality, saveTier, stepTier, TIERS } from './quality.js';
 
 const memoryStorage = () => {
   const values = new Map();
@@ -45,6 +45,24 @@ describe('quality tiers', () => {
     const storage = memoryStorage();
     storage.setItem('biomap.quality', 'ultra');
     expect(loadTier(storage)).toBe('medium');
+  });
+
+  it('starts modest devices low and the rest medium, unless the device already measured', () => {
+    expect(guessTier({ hardwareConcurrency: 4, deviceMemory: 8 })).toBe('low');
+    expect(guessTier({ hardwareConcurrency: 8, deviceMemory: 4 })).toBe('low');
+    expect(guessTier({ hardwareConcurrency: 12, deviceMemory: 16 }, true)).toBe('low');
+    expect(guessTier({ hardwareConcurrency: 12, deviceMemory: 16 })).toBe('medium');
+    expect(guessTier(undefined)).toBe('medium');
+    const storage = memoryStorage();
+    expect(loadTier(storage, 'low')).toBe('low');
+    saveTier(storage, 'high');
+    expect(loadTier(storage, 'low')).toBe('high');
+  });
+
+  it('spends less per tier going down: fewer tree tiles, slower ambient animation, smaller textures', () => {
+    expect(TIERS.low.forest.tiles).toBeLessThan(TIERS.medium.forest.tiles);
+    expect(TIERS.low.ambientFps).toBeLessThan(TIERS.medium.ambientFps);
+    expect(TIERS.low.textureMax).toBeLessThanOrEqual(2048);
   });
 
   it('gives sharper still frames than moving ones in every tier', () => {

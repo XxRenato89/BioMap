@@ -187,6 +187,23 @@ export const SAMPLE_POINTS = [
     lng: -71.767142,
     lat: -37.702461,
   },
+  /*
+   * Pedido de Colbún (29-11-2026). Coordenadas del sitio de Turismo de la Municipalidad
+   * de Santa Bárbara (datos estructurados de la ficha), altitud ~375 m (Copernicus 373 m,
+   * SRTM 381 m). La maqueta detallada se amplió hacia el este (hasta -71,725) para que
+   * quede ~1,5 km dentro, con relieve y foto nítidos. Ver docs/referencias.md.
+   */
+  {
+    layerSlug: 'tourism',
+    name: 'Cervecería Huequecura',
+    description: draft(
+      'Cervecería artesanal en el Fundo Lo Nieve, Ruta Q-685. Elabora con agua de deshielo cordillerano y sabores locales como maqui y miel; su nombre viene del río Huequecura. Desde el verano de 2022 tiene un patio cervecero para probar sus cervezas, con apoyo del Centro de Emprendimiento Colbún.',
+    ),
+    lng: -71.741954,
+    lat: -37.681863,
+    modelKind: 'brewery',
+    icon: 'brewery',
+  },
 ];
 
 /*

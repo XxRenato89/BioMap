@@ -14,7 +14,7 @@ export default function TimeOfDayWidget({ className = '' }) {
 
   return (
     <div
-      className={`flex items-center gap-1 rounded-2xl bg-cream/90 backdrop-blur-md p-1 border-2 border-forest/15 shadow-lg ${className}`}
+      className={`flex items-center gap-1 rounded-2xl bg-cream p-1 border-2 border-forest/15 shadow-lg ${className}`}
       role="group"
       aria-label="Momento del día"
     >
@@ -25,7 +25,7 @@ export default function TimeOfDayWidget({ className = '' }) {
             key={id}
             type="button"
             onClick={() => setTimeOfDay(id)}
-            className={`flex items-center justify-center w-9 h-9 rounded-xl transition-all ${
+            className={`flex items-center justify-center w-12 h-12 rounded-xl transition-all ${
               active
                 ? 'bg-forest text-cream shadow-sm scale-105'
                 : 'text-forest/70 hover:text-forest hover:bg-forest/10'
@@ -34,7 +34,7 @@ export default function TimeOfDayWidget({ className = '' }) {
             aria-label={label}
             aria-pressed={active}
           >
-            <Icon size={18} strokeWidth={2.5} />
+            <Icon size={24} strokeWidth={2.5} />
           </button>
         );
       })}

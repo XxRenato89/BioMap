@@ -2,9 +2,13 @@ import '@fontsource/atkinson-hyperlegible/400.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
 import '@fontsource-variable/bricolage-grotesque';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MotionConfig } from 'motion/react';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import './i18n/index.js';
+import { initAnalytics } from './api/analytics.js';
+import { loadSettings } from './api/client.js';
+import { config, PHONE_QUERY } from './config.js';
+import i18n from './i18n/index.js';
 import './styles/index.css';
 
 /**
@@ -21,7 +25,7 @@ const queryClient = new QueryClient({
  * ni el kiosco el mapa móvil.
  */
 const isPhone =
-  window.matchMedia('(max-width: 820px)').matches ||
+  window.matchMedia(PHONE_QUERY).matches ||
   new URLSearchParams(window.location.search).has('movil');
 /* /admin: el panel de administración (no carga la maqueta). */
 const isAdmin = window.location.pathname.startsWith('/admin');
@@ -47,16 +51,41 @@ if (isPhone && !isAdmin && import.meta.env.PROD && 'serviceWorker' in navigator)
  */
 if (!isPhone && !isAdmin) window.addEventListener('contextmenu', (event) => event.preventDefault());
 
+/*
+ * Pantalla completa (teléfono y navegador): el navegador solo la permite tras
+ * un toque, así que se pide en cada toque mientras no lo esté. Si la persona
+ * sale (gesto atrás, Esc), el siguiente toque la recupera. En iPhone Safari no
+ * existe: allí se logra con "Agregar a pantalla de inicio" (ver manifest).
+ */
+if (!isAdmin && document.documentElement.requestFullscreen) {
+  window.addEventListener('pointerup', () => {
+    if (!document.fullscreenElement)
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  });
+}
+
+/*
+ * Visor: mide el uso (anónimo) y toma la configuración guardada en el panel
+ * antes de montar, para que los tiempos del kiosco y el QR ya vengan con ella.
+ */
+if (!isAdmin) initAnalytics({ kind: isPhone ? 'phone' : 'kiosk', language: i18n.language });
+const ready = isAdmin ? Promise.resolve() : loadSettings(config);
+
 /**
  * Monta el visor en el elemento #root de index.html. Fuentes, íconos y el
  * relieve de la maqueta van dentro del build: el visor no pide nada a internet.
  */
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <Suspense fallback={null}>
-        <Viewer />
-      </Suspense>
-    </QueryClientProvider>
-  </StrictMode>,
+ready.then(() =>
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        {/* Las animaciones de motion respetan «reducir movimiento» del sistema. */}
+        <MotionConfig reducedMotion="user">
+          <Suspense fallback={null}>
+            <Viewer />
+          </Suspense>
+        </MotionConfig>
+      </QueryClientProvider>
+    </StrictMode>,
+  ),
 );

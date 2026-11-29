@@ -1,6 +1,7 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { buildTestApp, fakeDb } from './fakes.js';
@@ -75,5 +76,58 @@ describe('app shell', () => {
     const missing = await request(app).get('/api/nope');
     expect(missing.status).toBe(404);
     expect(missing.body.error.code).toBeDefined();
+  });
+
+  it('sends the precompressed brotli or gzip copy the browser accepts', async () => {
+    const webDir = mkdtempSync(join(tmpdir(), 'biomap-web-'));
+    mkdirSync(join(webDir, 'diorama'));
+    const terrain = Buffer.alloc(10_000, 7);
+    writeFileSync(join(webDir, 'diorama', 'terrain.bin'), terrain);
+    writeFileSync(join(webDir, 'diorama', 'terrain.bin.br'), brotliCompressSync(terrain));
+    writeFileSync(join(webDir, 'diorama', 'terrain.bin.gz'), gzipSync(terrain, { level: 9 }));
+    writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>BioMap</title>');
+    const app = buildTestApp({ webDir });
+    const raw = (res, cb) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    };
+
+    const br = await request(app)
+      .get('/diorama/terrain.bin')
+      .set('Accept-Encoding', 'gzip, br')
+      .buffer(true)
+      .parse(raw);
+    expect(br.headers['content-encoding']).toBe('br');
+    /* El archivo .br tal cual, no uno comprimido al vuelo (que va sin largo, por partes). */
+    expect(Number(br.headers['content-length'])).toBe(brotliCompressSync(terrain).length);
+    expect(br.headers['content-type']).toBe('application/octet-stream');
+    expect(br.headers.vary).toMatch(/Accept-Encoding/);
+    /* supertest ya descomprime el brotli: llega el archivo original. */
+    expect(br.body.equals(terrain)).toBe(true);
+
+    /* Por http los navegadores no piden brotli: va la copia gzip. */
+    const gz = await request(app)
+      .get('/diorama/terrain.bin')
+      .set('Accept-Encoding', 'gzip, deflate')
+      .buffer(true)
+      .parse(raw);
+    expect(gz.headers['content-encoding']).toBe('gzip');
+    expect(Number(gz.headers['content-length'])).toBe(gzipSync(terrain, { level: 9 }).length);
+    expect(gz.body.equals(terrain)).toBe(true);
+
+    const plain = await request(app)
+      .get('/diorama/terrain.bin')
+      .set('Accept-Encoding', 'identity')
+      .buffer(true)
+      .parse(raw);
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.body.equals(terrain)).toBe(true);
+
+    /* Sin copia .br (index.html) sigue el camino normal; ".." no sale de webDir. */
+    const page = await request(app).get('/index.html').set('Accept-Encoding', 'br');
+    expect(page.status).toBe(200);
+    const escape = await request(app).get('/../package.json').set('Accept-Encoding', 'br');
+    expect(escape.headers['content-encoding']).toBeUndefined();
   });
 });

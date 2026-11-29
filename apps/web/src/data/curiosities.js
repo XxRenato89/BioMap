@@ -63,6 +63,14 @@ export function curiosityFor(name, lang) {
  */
 const FACTS = [
   {
+    match: /cervecer[ií]a huequecura/i,
+    facts: [
+      { value: '~375 m', es: 'de altitud', en: 'above sea level' },
+      { value: '26 km', es: 'desde Santa Bárbara', en: 'from Santa Bárbara' },
+      { value: '2022', es: 'abre su patio cervecero', en: 'beer garden opens' },
+    ],
+  },
+  {
     match: /central|hidroel[eé]ctrica/i,
     facts: [
       { value: '316 MW', es: 'de potencia', en: 'of capacity' },

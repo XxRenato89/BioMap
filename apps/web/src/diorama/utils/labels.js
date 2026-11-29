@@ -75,6 +75,27 @@ export function clusterPins(items, radius) {
 }
 
 /**
+ * Cuánto acercar la vista para que un grupo se separe de un toque: la distancia
+ * en pantalla crece al revés que la de la cámara, así que basta llevar el par más
+ * junto a 1,5 veces el radio de agrupar. Entre 0,08 (lugares casi encima) y 0,6.
+ *
+ * @param {Array<{ x: number, y: number }>} members Posición en pantalla (px).
+ * @param {number} radius Radio de agrupar (px).
+ * @returns {number} Factor para el alcance de la cámara.
+ */
+export function clusterZoom(members, radius) {
+  let closest = Infinity;
+  for (let a = 0; a < members.length; a += 1)
+    for (let b = a + 1; b < members.length; b += 1)
+      closest = Math.min(
+        closest,
+        Math.hypot(members[a].x - members[b].x, members[a].y - members[b].y),
+      );
+  if (!Number.isFinite(closest)) return 0.6;
+  return Math.min(Math.max(closest / (radius * 1.5), 0.08), 0.6);
+}
+
+/**
  * Abanico para abrir un grupo de pines que siguen juntos aun de cerca: `n`
  * desplazamientos (px) en círculo alrededor del grupo, empezando arriba, con
  * el radio justo para que no se toquen (al menos `radius`).

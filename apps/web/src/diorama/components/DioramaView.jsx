@@ -1,10 +1,10 @@
 import { PerspectiveCamera, View } from '@react-three/drei';
-import { AnimatePresence } from 'motion/react';
+import { useThree } from '@react-three/fiber';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import CameraRig from './CameraRig.jsx';
 import DioramaScene from './DioramaScene.jsx';
 import Landmarks from './Landmarks.jsx';
-import Loading from './Loading.jsx';
+import { DEBUG, SceneBreakdown } from './RenderStats.jsx';
 import { stageDone } from '../utils/loadProgress.js';
 
 /**
@@ -15,6 +15,37 @@ function Ready({ onReady }) {
     stageDone('ready');
     onReady();
   }, [onReady]);
+  return null;
+}
+
+/**
+ * Mantiene al día el tamaño de la vista para lo que va dentro (pines HTML y su reparto).
+ * drei View le pasa al portal de R3F el rectángulo que medía al crearse, y R3F no lo
+ * actualiza: al cambiar el tamaño de la ventana los globos se calculaban con el ancho
+ * viejo y se despegaban de su poste. Se fija un momento después de cada cambio, cuando
+ * el lienzo ya terminó de actualizarse (si no, su actualización lo pisa).
+ */
+function ViewSize({ element }) {
+  const set = useThree((state) => state.set);
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    if (!element) return undefined;
+    let timer;
+    const sync = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const { width, height, top, left } = element.getBoundingClientRect();
+        set((state) => ({ size: { ...state.size, width, height, top, left } }));
+        invalidate();
+      }, 150);
+    };
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, [element, set, invalidate]);
   return null;
 }
 
@@ -36,6 +67,7 @@ function Ready({ onReady }) {
  * @param {string} [props.fogColor] Color de la bruma (el del horizonte del cielo).
  * @param {boolean} [props.visible]
  * @param {string} props.label Nombre accesible.
+ * @param {() => void} [props.onReady] Avisa cuando la maqueta terminó de armarse.
  */
 export default function DioramaView({
   ref,
@@ -52,11 +84,12 @@ export default function DioramaView({
   label,
   onView,
   onTiltChange,
+  onReady,
   children,
 }) {
   const [element, setElement] = useState(null);
-  const [ready, setReady] = useState(false);
-  const markReady = useCallback(() => setReady(true), []);
+  /* Sin pantalla de espera: el mapa aparece apenas está armado. */
+  const markReady = useCallback(() => onReady?.(), [onReady]);
   /* Bruma del color del cielo cerca del horizonte: el paisaje se funde con él. */
   const fogColor = background ?? horizon;
   return (
@@ -71,9 +104,11 @@ export default function DioramaView({
         {background && <color attach="background" args={[background]} />}
         <fog attach="fog" args={[fogColor, ...fog]} />
         <PerspectiveCamera makeDefault fov={32} near={0.01} far={200} />
+        <ViewSize element={element} />
         <Suspense fallback={null}>
           <DioramaScene shadows={shadows} forest={forest} />
           <Landmarks shadows={shadows} />
+          {DEBUG && <SceneBreakdown />}
           {element && (
             <CameraRig
               ref={ref}
@@ -89,7 +124,6 @@ export default function DioramaView({
           <Ready onReady={markReady} />
         </Suspense>
       </View>
-      <AnimatePresence>{!ready && <Loading />}</AnimatePresence>
     </div>
   );
 }

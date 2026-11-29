@@ -1,4 +1,4 @@
-import { ArrowRight, Globe, Image, X } from 'lucide-react';
+import { ArrowRight, Globe, Image, Navigation, X } from 'lucide-react';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Curiosity from '../components/Curiosity.jsx';
@@ -8,6 +8,16 @@ import { usePointDetail } from '../hooks/useApi.js';
 import { layerName } from '../i18n/index.js';
 
 /* El visor 360° pesa: se baja recién cuando alguien lo abre. */
+/**
+ * Enlace de Google Maps con la ruta hasta el lugar (desde donde esté el teléfono).
+ * Solo en el teléfono: el kiosco no tiene internet.
+ *
+ * @param {[number, number]} coordinates [lng, lat]
+ */
+export function directionsUrl([lng, lat]) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+}
+
 const PanoramaViewer = lazy(() => import('../features/point/PanoramaViewer.jsx'));
 /* Arrastre del tirador (px) que cuenta como gesto: abajo cierra o achica, arriba agranda. */
 const DRAG_PX = 60;
@@ -55,7 +65,7 @@ export default function PlaceSheet({
 
   return (
     <section
-      className={`absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-[28px] bg-cream text-forest shadow-[0_-8px_30px_rgba(20,51,77,0.35)] transition-[max-height] duration-300 ${expanded ? 'max-h-[92%]' : 'max-h-[64%]'}`}
+      className={`absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-[28px] bg-cream text-forest shadow-[0_-8px_30px_rgba(20,51,77,0.35)] motion-safe:animate-[sheet-in_480ms_cubic-bezier(0.16,1,0.3,1)_both] ${expanded ? 'max-h-[92%]' : 'max-h-[64%]'}`}
       role="dialog"
       aria-labelledby="m-place-title"
     >
@@ -74,20 +84,41 @@ export default function PlaceSheet({
       </div>
       <div className="flex items-start justify-between gap-3 px-5">
         <div className="min-w-0">
-          <p className="m-0 text-sm font-bold uppercase tracking-wider text-muted">
+          <p className="m-0 flex items-center gap-2 text-sm font-bold text-muted-strong">
+            {layer && (
+              <span
+                className="h-3 w-3 flex-none rounded-full"
+                style={{ background: layer.color }}
+                aria-hidden="true"
+              />
+            )}
             {step > 0
               ? t('sheet.step', { n: step, total })
               : layer
                 ? layerName(t, layer)
                 : t('m.place')}
           </p>
-          <h2 id="m-place-title" className="m-0 mt-0.5 text-[26px] leading-tight font-extrabold">
+          <h2
+            id="m-place-title"
+            className="m-0 mt-0.5 font-display text-[28px] leading-tight font-extrabold [overflow-wrap:break-word]"
+          >
             {name}
           </h2>
+          {/* Recorrido: dónde vas y cuánto falta, de un vistazo (paradas hechas en verde). */}
+          {step > 0 && total > 1 && (
+            <ol className="m-0 mt-2 flex list-none gap-1 p-0" aria-hidden="true">
+              {Array.from({ length: total }, (_, i) => (
+                <li
+                  key={i}
+                  className={`h-1.5 flex-1 rounded-full ${i < step - 1 ? 'bg-ochre' : i === step - 1 ? 'bg-forest-light' : 'bg-cream-shade'}`}
+                />
+              ))}
+            </ol>
+          )}
         </div>
         <button
           type="button"
-          className="flex h-12 w-12 flex-none items-center justify-center rounded-2xl border-0 bg-transparent text-forest"
+          className="flex h-12 w-12 flex-none items-center justify-center rounded-full border-0 bg-cream-shade/60 text-forest transition-transform duration-150 active:scale-95"
           aria-label={t('card.close', { name })}
           onClick={onClose}
         >
@@ -127,7 +158,7 @@ export default function PlaceSheet({
         {panorama && (
           <button
             type="button"
-            className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-forest bg-transparent px-4 text-base font-bold text-forest"
+            className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-forest bg-transparent px-4 text-base font-bold text-forest transition-transform duration-150 active:scale-[0.98]"
             aria-pressed={show360}
             onClick={() => setShow360((on) => !on)}
           >
@@ -142,6 +173,16 @@ export default function PlaceSheet({
         <Facts name={name} className="mt-3 text-[15px]" />
         <p className="m-0 mt-2 text-[19px] leading-relaxed">{description}</p>
         <Curiosity name={name} className="mt-3" />
+        <a
+          className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-forest bg-transparent px-4 text-base font-bold text-forest no-underline transition-transform duration-150 active:scale-[0.98]"
+          href={directionsUrl(feature.geometry.coordinates)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <Navigation size={20} aria-hidden="true" />
+          {t('m.directions')}
+          <span className="sr-only">{t('m.newWindow')}</span>
+        </a>
         {visited && (
           <p className="m-0 mt-4">
             <StampBadge className="text-base" />
@@ -150,7 +191,7 @@ export default function PlaceSheet({
         {next && (
           <button
             type="button"
-            className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border-0 bg-forest-light px-4 text-lg font-bold text-white"
+            className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-full border-0 bg-forest-light px-5 text-lg font-bold text-white shadow-[0_6px_18px_rgba(28,117,188,0.35)] transition-transform duration-150 active:scale-[0.98]"
             onClick={() => onNext(next.properties.id)}
           >
             <span className="truncate">{t('sheet.next', { name: next.properties.name })}</span>

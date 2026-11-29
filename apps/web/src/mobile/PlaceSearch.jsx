@@ -1,5 +1,6 @@
 import { ArrowLeft, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchTracking } from '../api/analytics.js';
 import { useTranslation } from 'react-i18next';
 import { getPoiIcon } from '../map/poiIcon.jsx';
 
@@ -22,6 +23,7 @@ export default function PlaceSearch({ features, layers, onPick, onClose }) {
     const q = plain(query.trim());
     return features.filter((feature) => !q || plain(feature.properties.name).includes(q));
   }, [features, query]);
+  useSearchTracking(query, results.length);
 
   return (
     <section
@@ -38,7 +40,7 @@ export default function PlaceSearch({ features, layers, onPick, onClose }) {
         >
           <ArrowLeft size={24} aria-hidden="true" />
         </button>
-        <div className="flex h-12 flex-1 items-center gap-2 rounded-full bg-forest/8 px-4">
+        <div className="flex h-12 flex-1 items-center gap-2 rounded-full bg-forest/8 px-4 focus-within:outline-4 focus-within:outline-solid focus-within:outline-offset-3 focus-within:outline-[var(--focus)]">
           <Search size={20} aria-hidden="true" className="flex-none" />
           <input
             ref={input}

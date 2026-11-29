@@ -38,7 +38,7 @@ const envSchema = z
     MAP_BOUNDS: z
       .string()
       .regex(/^-?[\d.]+(,-?[\d.]+){3}$/, 'must be "west,south,east,north"')
-      .default('-71.855,-37.7672,-71.75374,-37.672'),
+      .default('-71.855,-37.7672,-71.725,-37.672'),
   })
   .superRefine((data, ctx) => {
     if (!data.USE_MOCKS && !data.DATABASE_URL) {

@@ -12,6 +12,8 @@ const JOIN_KM = 0.015;
 /* Hasta dónde se busca el camino más cercano a un punto. */
 const MAX_SNAP_KM = 1.2;
 const SNAP_CANDIDATES = 12;
+/* Sin camino a pie hasta el lugar: hasta dónde se busca el punto más cercano de la red de la mascota. */
+const FALLBACK_SNAP_KM = 3;
 /* Para un destino en el agua, hasta dónde se busca el camino de la orilla. */
 const MAX_SHORE_KM = 1.5;
 const SHORE_SPREAD_KM = 0.1;
@@ -51,21 +53,82 @@ export function waterTest(polygons = []) {
   const indexed = polygons.map((polygon) => {
     const xs = polygon.outer.map((p) => p[0]);
     const ys = polygon.outer.map((p) => p[1]);
-    return {
-      polygon,
-      box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-    };
+    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const exact = (point) =>
+      insideRing(point, polygon.outer) &&
+      !(polygon.holes ?? []).some((hole) => insideRing(point, hole));
+    const rings = [polygon.outer, ...(polygon.holes ?? [])];
+    const size = rings.reduce((n, ring) => n + ring.length, 0);
+    return { box, exact, grid: size > GRID_FROM ? rasterize(rings, box) : null };
   });
   return (point) =>
-    indexed.some(
-      ({ polygon, box }) =>
-        point[0] >= box[0] &&
-        point[0] <= box[2] &&
-        point[1] >= box[1] &&
-        point[1] <= box[3] &&
-        insideRing(point, polygon.outer) &&
-        !(polygon.holes ?? []).some((hole) => insideRing(point, hole)),
-    );
+    indexed.some(({ box, exact, grid }) => {
+      if (point[0] < box[0] || point[0] > box[2] || point[1] < box[1] || point[1] > box[3])
+        return false;
+      if (!grid) return exact(point);
+      const c = Math.min(GRID - 1, Math.floor(((point[0] - box[0]) / (box[2] - box[0])) * GRID));
+      const r = Math.min(GRID - 1, Math.floor(((point[1] - box[1]) / (box[3] - box[1])) * GRID));
+      const cell = grid[r * GRID + c];
+      /* Celda cruzada por una orilla: prueba exacta; si no, la grilla ya sabe. */
+      return cell === EDGE ? exact(point) : cell === 1;
+    });
+}
+
+/* Polígonos con más vértices que esto llevan grilla (el embalse tiene miles). */
+const GRID_FROM = 200;
+const GRID = 256;
+const EDGE = 2;
+
+/**
+ * Grilla GRID × GRID sobre la caja del polígono: 1 adentro, 0 afuera y EDGE donde
+ * pasa una orilla. Se llena por filas (cruces de cada fila con todas las orillas,
+ * regla par-impar, así los huecos quedan afuera) y después se marcan las celdas que
+ * toca cada orilla. Hace que «¿es agua?» cueste una consulta en vez de recorrer miles
+ * de vértices.
+ */
+function rasterize(rings, [x0, y0, x1, y1]) {
+  const grid = new Uint8Array(GRID * GRID);
+  const w = (x1 - x0) / GRID;
+  const h = (y1 - y0) / GRID;
+  for (let r = 0; r < GRID; r += 1) {
+    const y = y0 + (r + 0.5) * h;
+    const cross = [];
+    for (const ring of rings)
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+        const [xi, yi] = ring[i];
+        const [xj, yj] = ring[j];
+        if (yi > y !== yj > y) cross.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+      }
+    cross.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < cross.length; k += 2) {
+      const from = Math.max(0, Math.ceil((cross[k] - x0) / w - 0.5));
+      const to = Math.min(GRID - 1, Math.floor((cross[k + 1] - x0) / w - 0.5));
+      for (let c = from; c <= to; c += 1) grid[r * GRID + c] = 1;
+    }
+  }
+  /* Cada orilla marca las celdas que atraviesa (pasos de media celda). */
+  for (const ring of rings)
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const [ax, ay] = ring[j];
+      const [bx, by] = ring[i];
+      const steps = Math.max(
+        1,
+        Math.ceil(Math.max(Math.abs(bx - ax) / w, Math.abs(by - ay) / h) * 2),
+      );
+      for (let s = 0; s <= steps; s += 1) {
+        const x = ax + ((bx - ax) * s) / steps;
+        const y = ay + ((by - ay) * s) / steps;
+        const c = Math.min(GRID - 1, Math.max(0, Math.floor((x - x0) / w)));
+        const r = Math.min(GRID - 1, Math.max(0, Math.floor((y - y0) / h)));
+        for (let dr = -1; dr <= 1; dr += 1)
+          for (let dc = -1; dc <= 1; dc += 1) {
+            const rr = r + dr;
+            const cc = c + dc;
+            if (rr >= 0 && rr < GRID && cc >= 0 && cc < GRID) grid[rr * GRID + cc] = EDGE;
+          }
+      }
+    }
+  return grid;
 }
 
 /**
@@ -189,13 +252,14 @@ export class Pathfinder {
    * Tramos de camino más cercanos a un punto, a los que se puede llegar a pie
    * sin cruzar agua.
    */
-  snapCandidates(coord, { overWater = false } = {}) {
+  snapCandidates(coord, { overWater = false, anyway = false, maxKm, components } = {}) {
     return this.edges
       .map(([u, v]) => {
         const { t, point } = projectOnSegment(coord, this.nodes[u], this.nodes[v]);
         return { u, v, t, point, distance: distanceKm(coord, point) };
       })
-      .filter((c) => c.distance <= (overWater ? MAX_SHORE_KM : MAX_SNAP_KM))
+      .filter((c) => c.distance <= (maxKm ?? (overWater ? MAX_SHORE_KM : MAX_SNAP_KM)))
+      .filter((c) => !components || components.has(this.component[c.u]))
       .sort((a, b) => a.distance - b.distance)
       .filter((c, k, all) =>
         /* Hacia el agua: puntos repartidos por la orilla (no todos en el mismo camino). */
@@ -204,7 +268,7 @@ export class Pathfinder {
           : k < SNAP_CANDIDATES,
       )
       .slice(0, SNAP_CANDIDATES)
-      .filter((c) => overWater || this.walkable(coord, c.point));
+      .filter((c) => overWater || anyway || this.walkable(coord, c.point));
   }
 
   /**
@@ -231,7 +295,22 @@ export class Pathfinder {
      * de la orilla más cercano y termina ahí.
      */
     const onWater = this.inWater(endCoord);
-    const ends = this.snapCandidates(endCoord, { overWater: onWater });
+    let ends = this.snapCandidates(endCoord, { overWater: onWater });
+    /*
+     * Ningún camino de la red de la mascota llega a pie (p. ej. la Cervecería Huequecura:
+     * su tramo de la Ruta Q-685 queda cortado al otro lado del río Huequecura, fuera de la
+     * maqueta): la ruta llega al punto más cercano de esa red y se queda ahí. El último tramo no se agrega (no es caminable),
+     * así que nunca cruza el agua.
+     */
+    if (
+      !onWater &&
+      !ends.some((end) => starts.some((s) => this.component[s.u] === this.component[end.u]))
+    )
+      ends = this.snapCandidates(endCoord, {
+        anyway: true,
+        maxKm: FALLBACK_SNAP_KM,
+        components: new Set(starts.map((s) => this.component[s.u])),
+      }).slice(0, 3);
     let best = null;
     for (const end of ends) {
       for (const start of starts) {

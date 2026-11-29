@@ -47,6 +47,13 @@ export const useViewerStore = create((set) => ({
     }),
 
   /*
+   * Solo una capa a la vista (chips del teléfono): oculta las demás de `allIds`.
+   * Con `id` null vuelven todas.
+   */
+  showOnlyLayer: (id, allIds) =>
+    set({ hiddenLayerIds: new Set(id === null ? [] : allIds.filter((other) => other !== id)) }),
+
+  /*
    * Olvida las capas ocultas que ya no existen en la API, para que una capa que
    * reaparece vuelva encendida.
    */

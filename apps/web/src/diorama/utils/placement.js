@@ -129,21 +129,61 @@ const SHORE_SETBACK = 0.7;
  * @returns {{ x: number, y: number, z: number, angle: number } | null} Sin agua cerca, null.
  */
 export function shoreSpot(x, z, radius, { heightAt, isWater }) {
-  let nearest = null;
-  for (let k = 0; k < 48; k += 1) {
-    const angle = (k / 48) * Math.PI * 2;
-    for (let reach = SHORE_STEP_KM; reach <= SHORE_SEARCH_KM; reach += SHORE_STEP_KM) {
-      if (isWater(x + Math.sin(angle) * reach, z + Math.cos(angle) * reach)) {
-        if (!nearest || reach < nearest.reach) nearest = { angle, reach };
-        break;
+  /* Orilla más cercana desde (px, pz): ángulo y distancia, o null. */
+  const nearestWater = (px, pz) => {
+    let nearest = null;
+    for (let k = 0; k < 48; k += 1) {
+      const angle = (k / 48) * Math.PI * 2;
+      for (let reach = SHORE_STEP_KM; reach <= SHORE_SEARCH_KM; reach += SHORE_STEP_KM) {
+        if (isWater(px + Math.sin(angle) * reach, pz + Math.cos(angle) * reach)) {
+          if (!nearest || reach < nearest.reach) nearest = { angle, reach };
+          break;
+        }
       }
     }
+    return nearest;
+  };
+  const spotFrom = (px, pz, nearest) => {
+    const move = nearest.reach - radius * SHORE_SETBACK;
+    return {
+      x: px + Math.sin(nearest.angle) * move,
+      z: pz + Math.cos(nearest.angle) * move,
+      angle: nearest.angle,
+    };
+  };
+  /*
+   * ¿Cabe el modelo en tierra? Sus esquinas (a lo ancho de la orilla y hacia atrás) no
+   * pueden caer al agua: en la punta de una península la fila de quitasoles quedaba
+   * flotando. Eje z del modelo hacia el agua (rotación `angle`), x a lo largo de la orilla.
+   */
+  const dry = ({ x: cx, z: cz, angle }) => {
+    const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+    for (const lx of [-radius * 0.9, 0, radius * 0.9])
+      for (const lz of [-radius * 0.7, 0])
+        if (isWater(cx + cos * lx + sin * lz, cz - sin * lx + cos * lz)) return false;
+    return true;
+  };
+  const first = nearestWater(x, z);
+  if (!first) return null;
+  let best = spotFrom(x, z, first);
+  /* Si no cabe, se prueba desde puntos vecinos (anillos cada vez más lejos): el más cercano que quepa. */
+  if (!dry(best)) {
+    search: for (let ring = 1; ring <= 8; ring += 1)
+      for (let k = 0; k < 16; k += 1) {
+        const angle = (k / 16) * Math.PI * 2;
+        const px = x + Math.sin(angle) * ring * radius * 0.5;
+        const pz = z + Math.cos(angle) * ring * radius * 0.5;
+        if (isWater(px, pz)) continue;
+        const nearest = nearestWater(px, pz);
+        if (!nearest) continue;
+        const candidate = spotFrom(px, pz, nearest);
+        if (dry(candidate)) {
+          best = candidate;
+          break search;
+        }
+      }
   }
-  if (!nearest) return null;
-  const move = nearest.reach - radius * SHORE_SETBACK;
-  const cx = x + Math.sin(nearest.angle) * move;
-  const cz = z + Math.cos(nearest.angle) * move;
-  return { x: cx, y: heightAt(cx, cz), z: cz, angle: nearest.angle };
+  return { ...best, y: heightAt(best.x, best.z) };
 }
 
 /**

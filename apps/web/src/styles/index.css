@@ -100,7 +100,8 @@
     touch-action: manipulation;
   }
 
-  button:focus-visible {
+  /* Foco de teclado visible en todo lo que se puede enfocar (no solo botones). */
+  :where(button, a, select, textarea, summary, [tabindex]):focus-visible {
     outline: 4px solid var(--focus);
     outline-offset: 3px;
   }
@@ -229,5 +230,59 @@
   }
   to {
     transform: translateX(100vw);
+  }
+}
+
+/* Entrada del teléfono (mobile/LoadProgress.jsx): la foto difusa respira apenas y la
+   píldora muestra que algo avanza. Solo transform: no recalcula el diseño. */
+@keyframes preview-breathe {
+  from {
+    transform: scale(1.04);
+  }
+  to {
+    transform: scale(1.1);
+  }
+}
+@keyframes load-scan {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+
+/* Hojas y tarjetas del teléfono: suben desde abajo una vez (transform, sin animar alto). */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+ * «Reducir movimiento» del sistema: sin animaciones ni transiciones largas (pines que
+ * laten, fichas que suben, Quibar corriendo). Lo de motion lo cubre MotionConfig en main.jsx.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

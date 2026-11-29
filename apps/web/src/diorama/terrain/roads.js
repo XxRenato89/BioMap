@@ -316,7 +316,17 @@ vRoadDetail = clamp(roadHalf / halfWidth * 1.4 - 0.4, 0.0, 1.0);`,
 varying float vRoadU;
 varying float vRoadAlong;
 varying float vRoadKind;
-varying float vRoadDetail;`,
+varying float vRoadDetail;
+float roadHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float roadNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(roadHash(i), roadHash(i + vec2(1.0, 0.0)), f.x),
+    mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -327,9 +337,23 @@ vec3 asphalt = vec3(0.34, 0.355, 0.37);
 vec3 dirt = vec3(0.66, 0.57, 0.43);
 vec3 trail = vec3(0.6, 0.47, 0.33);
 vec3 road = vRoadKind > 3.5 ? trail : vRoadKind > 2.5 ? dirt : asphalt;
-/* Grano del asfalto o de la tierra, para que no se vea como pintura plana. */
-float grain = fract(sin(dot(vec2(floor(vRoadAlong * 1.5), floor(vRoadU * 9.0)), vec2(12.9898, 78.233))) * 43758.5453);
-road *= 0.94 + 0.09 * grain;
+/*
+ * Superficie de cerca (vRoadDetail): grano fino, parches de bacheo en el asfalto,
+ * piedrecillas en la tierra y pasto que se come los bordes de huellas y caminos
+ * rurales. Coordenadas en metros: a lo largo y (aprox.) a lo ancho.
+ */
+vec2 rm = vec2(vRoadAlong, vRoadU * 6.0);
+float grain = roadNoise(rm * 3.1) * 0.6 + roadNoise(rm * 11.0) * 0.4;
+float patches = roadNoise(rm * vec2(0.09, 0.4));
+if (vRoadKind < 2.5) {
+  road *= mix(1.0, (0.9 + 0.12 * grain) * (0.93 + 0.1 * step(0.68, patches)), vRoadDetail);
+} else {
+  float pebbles = step(0.82, roadNoise(rm * 7.0 + 3.7));
+  road *= mix(1.0, (0.86 + 0.2 * grain) * (1.0 + 0.12 * pebbles) * (0.95 + 0.08 * patches), vRoadDetail);
+  /* Pasto que invade los bordes, a manchones. */
+  float verge = smoothstep(0.26, 0.04, edge + (roadNoise(rm * vec2(0.5, 2.0)) - 0.5) * 0.18);
+  road = mix(road, vec3(0.45, 0.52, 0.28) * (0.85 + 0.3 * grain), verge * 0.75 * vRoadDetail);
+}
 if (vRoadKind < 2.5) {
   /* Huellas de rodado más oscuras y berma de grava en los bordes. */
   float tracks = smoothstep(0.09, 0.0, abs(abs(vRoadU - 0.5) - 0.24));

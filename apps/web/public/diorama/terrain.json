@@ -3,32 +3,32 @@
   "bounds": {
     "west": -71.855,
     "south": -37.7672,
-    "east": -71.75374,
+    "east": -71.725,
     "north": -37.672
   },
   "columns": 2048,
-  "rows": 2434,
-  "widthKm": 8.917,
+  "rows": 1896,
+  "widthKm": 11.447,
   "depthKm": 10.598,
   "minHeight": 261,
-  "maxHeight": 632,
+  "maxHeight": 744,
   "landcover": {
     "columns": 2048,
-    "rows": 2434
+    "rows": 1896
   },
   "context": {
     "bounds": {
-      "west": -72.14506340462331,
+      "west": -72.1306934046233,
       "south": -37.98909335249731,
-      "east": -71.4636765953767,
+      "east": -71.44930659537668,
       "north": -37.45010664750269
     },
     "columns": 1024,
     "rows": 1024,
     "widthKm": 60,
     "depthKm": 60,
-    "minHeight": 172,
-    "maxHeight": 2733,
+    "minHeight": 176,
+    "maxHeight": 3084,
     "texture": {
       "columns": 4096,
       "rows": 4096

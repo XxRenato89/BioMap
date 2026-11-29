@@ -23,7 +23,26 @@ export default defineConfig({
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
       output: {
-        manualChunks: { three: ['three', '@react-three/fiber', '@react-three/drei'] },
+        /*
+         * Función y no lista: con la lista, Rollup mete también las dependencias
+         * (React incluido) en ese archivo, y el teléfono y el panel admin terminaban
+         * bajando todo el motor 3D aunque no lo usen.
+         */
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/](three|@react-three)[\\/]/.test(id)) return 'three';
+          /*
+           * React (y sus stores) aparte, junto con el ayudante de precarga de Vite: si no,
+           * Rollup los mete en `three` (react-three depende de ellos) y el index.html
+           * precargaba el motor 3D (1,1 MB) para todos, panel admin incluido.
+           */
+          if (id.includes('vite/preload-helper')) return 'react';
+          if (
+            /[\\/]node_modules[\\/](react|react-dom|scheduler|zustand|use-sync-external-store)[\\/]/.test(
+              id,
+            )
+          )
+            return 'react';
+        },
       },
     },
   },

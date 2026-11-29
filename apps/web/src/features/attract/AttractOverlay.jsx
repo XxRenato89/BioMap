@@ -17,7 +17,8 @@ import { useQrSvg } from '../../hooks/useQr.js';
  */
 export default function AttractOverlay({ stopName, url, onExplore }) {
   const { t } = useTranslation();
-  const qr = useQrSvg(url || window.location.origin);
+  /* ?src=attract: las estadísticas saben que el teléfono entró por el modo atracción. */
+  const qr = useQrSvg(`${url || window.location.origin}/?src=attract`);
   /* Sin dirección pública el kiosco se abre en localhost: ese código no sirve en un teléfono. */
   const reachable = Boolean(url) || !/^(localhost|127\.|\[::1\])/.test(window.location.hostname);
   return (

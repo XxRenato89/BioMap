@@ -1,20 +1,26 @@
 import {
   BufferAttribute,
-  ConeGeometry,
-  CylinderGeometry,
-  IcosahedronGeometry,
+  BufferGeometry,
+  Color,
+  DirectionalLight,
+  HemisphereLight,
+  LinearMipmapLinearFilter,
+  Mesh,
+  MeshLambertMaterial,
   MeshStandardMaterial,
+  OrthographicCamera,
+  PlaneGeometry,
+  Scene,
   Vector2,
   Vector3,
+  WebGLRenderTarget,
 } from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { seeded } from '../utils/noise.js';
+import TREE_SOURCES from './treeModels.json';
 
 /*
- * Modelos de los tipos de árbol de la maqueta, cada uno en dos versiones:
- * `detailed` (de cerca: copa de varias masas, ramas, pisos) y `simple` (de
- * lejos: unas pocas caras). Todos miden 1 de alto: la matriz de cada árbol
- * los escala a su altura real. El atributo `foliage` marca el follaje (1),
+ * Modelos de los tipos de árbol de la maqueta: un solo modelo por especie (del pack de
+ * Quaternius, completo): de cerca el modelo 3D y de lejos su imagen (impostor). Todos miden
+ * 1 de alto: la matriz de cada árbol los escala a su altura real. El atributo `foliage` marca el follaje (1),
  * que toma el tono de cada árbol, y el tronco (0), que conserva su color.
  */
 
@@ -23,10 +29,6 @@ const hex = (value) => [
   ((value >> 8) & 255) / 255,
   (value & 255) / 255,
 ];
-
-/* Modelos lejanos: tronco oscuro y follaje de poco contraste, para que no titilen. */
-const FAR_TRUNK = hex(0x4a3b2e);
-const farShade = (y) => 0.84 + (0.16 * Math.min(Math.max(y, 0), 1.2)) / 1.2;
 
 const TRUNK_COLORS = {
   native: hex(0x5a4231),
@@ -40,342 +42,88 @@ const TRUNK_COLORS = {
 };
 
 /**
- * Pieza de un árbol con color por vértice. En el follaje, el color se
- * oscurece hacia abajo (la copa se sombrea a sí misma) según `shade(y)`.
- */
-function piece(geometry, rgb, foliage, shade = () => 1) {
-  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
-  flat.deleteAttribute('uv');
-  flat.deleteAttribute('normal');
-  const position = flat.getAttribute('position');
-  const colors = new Float32Array(position.count * 3);
-  const marks = new Float32Array(position.count).fill(foliage);
-  for (let k = 0; k < position.count; k += 1) {
-    const light = shade(position.getY(k));
-    colors.set(
-      rgb.map((channel) => channel * light),
-      k * 3,
-    );
-  }
-  flat.setAttribute('color', new BufferAttribute(colors, 3));
-  flat.setAttribute('foliage', new BufferAttribute(marks, 1));
-  return flat;
-}
-
-/**
- * Masa de follaje irregular: un icosaedro con los vértices movidos al azar
- * (sin abrir grietas) para que no se vea como una esfera perfecta.
- */
-function blob(radius, detail, random, roughness = 0.18) {
-  const geometry = mergeVertices(
-    new IcosahedronGeometry(radius, detail).deleteAttribute('normal').deleteAttribute('uv'),
-  );
-  const position = geometry.getAttribute('position');
-  for (let k = 0; k < position.count; k += 1) {
-    const grow = 1 + (random() - 0.5) * 2 * roughness;
-    position.setXYZ(k, position.getX(k) * grow, position.getY(k) * grow, position.getZ(k) * grow);
-  }
-  return geometry;
-}
-
-/**
  * Sombreado vertical del follaje entre `bottom` y `top` (en la altura del modelo).
  */
 const canopyShade = (bottom, top) => (y) =>
   0.68 + 0.42 * Math.min(Math.max((y - bottom) / (top - bottom), 0), 1);
 
 /**
- * Une las piezas, deja el árbol de 1 de alto apoyado en y = 0 y calcula
- * normales por cara (aspecto facetado de maqueta).
+ * Árbol de un tipo, de cerca o de lejos (`lod`): los del «Ultimate Nature Pack» de
+ * Quaternius (CC0), completos, convertidos por scripts/diorama/convert-trees.mjs. El tronco toma
+ * el color de su especie (TRUNK_COLORS), con las manchas oscuras del abedul.
+ *
+ * @param {string} kind
  */
-function assemble(parts) {
-  const geometry = mergeGeometries(parts);
+function importedTree(kind) {
+  const model = TREE_SOURCES.models[TREE_SOURCES.kinds[kind]];
+  const color = Float32Array.from(model.color);
+  /* Los arbustos no tienen tronco que recolorear: sus bayas conservan su rojo. */
+  const trunk = TRUNK_COLORS[kind];
+  const shade = canopyShade(0.3, 1);
+  for (let v = 0; v < model.foliage.length; v += 1) {
+    if (model.foliage[v]) {
+      /* La copa se sombrea a sí misma: más oscura abajo. */
+      const light = shade(model.position[v * 3 + 1]);
+      for (let k = 0; k < 3; k += 1) color[v * 3 + k] *= light;
+      continue;
+    }
+    if (!trunk) continue;
+    const dark = color[v * 3] + color[v * 3 + 1] + color[v * 3 + 2] < 0.5 ? 0.55 : 1;
+    for (let k = 0; k < 3; k += 1) color[v * 3 + k] = trunk[k] * dark;
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(model.position), 3));
+  geometry.setAttribute('color', new BufferAttribute(color, 3));
+  geometry.setAttribute('foliage', new BufferAttribute(Float32Array.from(model.foliage), 1));
+  /* La simplificación mueve un poco los extremos: de vuelta a 1 de alto sobre y = 0. */
   geometry.computeBoundingBox();
   const { min, max } = geometry.boundingBox;
-  const height = max.y - min.y;
-  geometry.translate(0, -min.y, 0);
-  geometry.scale(1 / height, 1 / height, 1 / height);
+  geometry
+    .translate(0, -min.y, 0)
+    .scale(1 / (max.y - min.y), 1 / (max.y - min.y), 1 / (max.y - min.y));
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;
 }
 
-const WHITE = [1, 1, 1];
-
 /**
  * Nativo (roble, coigüe): tronco con dos ramas y una copa ancha de varias
  * masas irregulares.
  */
-function nativeDetailed() {
-  const random = seeded(11);
-  const trunk = TRUNK_COLORS.native;
-  const shade = canopyShade(0.45, 1.15);
-  const leaves = (geometry) => piece(geometry, WHITE, 1, shade);
-  return assemble([
-    piece(new CylinderGeometry(0.05, 0.085, 0.6, 7).translate(0, 0.3, 0), trunk, 0),
-    piece(
-      new CylinderGeometry(0.022, 0.032, 0.36, 5).rotateZ(0.75).translate(0.12, 0.6, 0),
-      trunk,
-      0,
-    ),
-    piece(
-      new CylinderGeometry(0.02, 0.03, 0.32, 5)
-        .rotateZ(-0.7)
-        .rotateY(0.9)
-        .translate(-0.08, 0.58, 0.07),
-      trunk,
-      0,
-    ),
-    leaves(blob(0.36, 1, random).translate(0, 0.82, 0)),
-    leaves(blob(0.25, 0, random).translate(0.26, 0.7, 0.06)),
-    leaves(blob(0.24, 0, random).translate(-0.24, 0.72, -0.08)),
-    leaves(blob(0.22, 0, random).translate(0.02, 0.68, 0.26)),
-    leaves(blob(0.21, 0, random).translate(-0.05, 0.7, -0.27)),
-    leaves(blob(0.22, 1, random, 0.12).translate(0.04, 1.0, -0.02)),
-    leaves(blob(0.18, 0, random).translate(0.2, 0.58, -0.2)),
-    leaves(blob(0.17, 0, random).translate(-0.22, 0.6, 0.18)),
-    leaves(blob(0.14, 0, random).translate(-0.12, 1.12, 0.1)),
-  ]);
-}
-
-function nativeSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.06, 0.09, 0.55, 5).translate(0, 0.27, 0), FAR_TRUNK, 0),
-    piece(
-      new IcosahedronGeometry(0.42, 0).scale(1, 0.85, 1).translate(0, 0.85, 0),
-      WHITE,
-      1,
-      farShade,
-    ),
-  ]);
-}
 
 /**
  * Pino (plantación de pino radiata): tronco alto y recto y la copa en pisos
  * de ramas que se angostan hacia la punta.
  */
-function pineDetailed() {
-  const shade = canopyShade(0.3, 1.25);
-  const tiers = [0, 1, 2, 3, 4, 5, 6].map((k) =>
-    piece(
-      new ConeGeometry(0.28 - k * 0.034, 0.26, 10, 1, true)
-        .rotateY(k * 0.7)
-        .translate(0, 0.4 + k * 0.125, 0),
-      WHITE,
-      1,
-      shade,
-    ),
-  );
-  return assemble([
-    piece(new CylinderGeometry(0.028, 0.055, 1.05, 6).translate(0, 0.52, 0), TRUNK_COLORS.pine, 0),
-    ...tiers,
-  ]);
-}
-
-function pineSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.035, 0.06, 0.5, 5).translate(0, 0.25, 0), FAR_TRUNK, 0),
-    piece(new ConeGeometry(0.24, 0.95, 6).translate(0, 0.72, 0), WHITE, 1, farShade),
-  ]);
-}
 
 /**
  * Eucalipto (plantación): tronco claro, alto y delgado que se bifurca, y una
  * copa alta, rala y alargada.
  */
-function eucalyptusDetailed() {
-  const random = seeded(29);
-  const trunk = TRUNK_COLORS.eucalyptus;
-  const shade = canopyShade(0.55, 1.2);
-  const leaves = (geometry) => piece(geometry, WHITE, 1, shade);
-  return assemble([
-    piece(new CylinderGeometry(0.026, 0.045, 0.8, 6).translate(0, 0.4, 0), trunk, 0),
-    piece(
-      new CylinderGeometry(0.014, 0.022, 0.34, 5).rotateZ(0.32).translate(0.05, 0.92, 0),
-      trunk,
-      0,
-    ),
-    piece(
-      new CylinderGeometry(0.014, 0.022, 0.3, 5).rotateZ(-0.36).translate(-0.05, 0.9, 0),
-      trunk,
-      0,
-    ),
-    leaves(blob(0.15, 0, random).scale(1, 1.5, 1).translate(0.1, 1.02, 0.02)),
-    leaves(blob(0.14, 0, random).scale(1, 1.5, 1).translate(-0.1, 0.98, -0.03)),
-    leaves(blob(0.13, 0, random).scale(1, 1.4, 1).translate(0.01, 0.86, 0.11)),
-    leaves(blob(0.12, 0, random).scale(1, 1.4, 1).translate(0.0, 1.17, -0.01)),
-    leaves(blob(0.11, 0, random).scale(1, 1.5, 1).translate(0.14, 1.12, -0.08)),
-    leaves(blob(0.1, 0, random).scale(1, 1.4, 1).translate(-0.12, 1.08, 0.09)),
-  ]);
-}
-
-function eucalyptusSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.03, 0.05, 0.7, 5).translate(0, 0.35, 0), FAR_TRUNK, 0),
-    piece(
-      new IcosahedronGeometry(0.2, 0).scale(1, 1.6, 1).translate(0, 0.9, 0),
-      WHITE,
-      1,
-      farShade,
-    ),
-  ]);
-}
 
 /**
  * Coigüe: tronco alto y recto y el follaje en pisos horizontales, planos y
  * escalonados, lo que lo distingue del roble en el bosque nativo.
  */
-function coigueDetailed() {
-  const random = seeded(47);
-  const shade = canopyShade(0.45, 1.2);
-  const leaves = (geometry) => piece(geometry, WHITE, 1, shade);
-  const tiers = [
-    [0.3, 0.5, 0.06, 0.02],
-    [0.27, 0.66, -0.07, 0.05],
-    [0.24, 0.8, 0.05, -0.06],
-    [0.2, 0.94, -0.03, 0.03],
-    [0.14, 1.06, 0.02, 0.0],
-  ];
-  return assemble([
-    piece(new CylinderGeometry(0.035, 0.07, 0.95, 7).translate(0, 0.47, 0), TRUNK_COLORS.coigue, 0),
-    ...tiers.map(([r, y, dx, dz]) =>
-      leaves(
-        blob(r, r > 0.25 ? 1 : 0, random, 0.14)
-          .scale(1, 0.32, 1)
-          .translate(dx, y, dz),
-      ),
-    ),
-  ]);
-}
-
-function coigueSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.04, 0.06, 0.6, 5).translate(0, 0.3, 0), FAR_TRUNK, 0),
-    piece(
-      new IcosahedronGeometry(0.28, 0).scale(1, 1.25, 1).translate(0, 0.78, 0),
-      WHITE,
-      1,
-      farShade,
-    ),
-  ]);
-}
 
 /**
  * Peumo / quillay (bosque esclerófilo de los valles): árbol bajo, de tronco
  * corto y copa redonda, densa y ancha.
  */
-function peumoDetailed() {
-  const random = seeded(63);
-  const shade = canopyShade(0.3, 0.95);
-  const leaves = (geometry) => piece(geometry, WHITE, 1, shade);
-  return assemble([
-    piece(new CylinderGeometry(0.05, 0.08, 0.4, 6).translate(0, 0.2, 0), TRUNK_COLORS.peumo, 0),
-    leaves(blob(0.4, 1, random, 0.12).scale(1.15, 0.85, 1.15).translate(0, 0.62, 0)),
-    leaves(blob(0.24, 0, random).translate(0.3, 0.5, 0.1)),
-    leaves(blob(0.23, 0, random).translate(-0.28, 0.52, -0.12)),
-    leaves(blob(0.22, 0, random).translate(0.05, 0.48, -0.3)),
-    leaves(blob(0.2, 0, random).translate(-0.06, 0.88, 0.05)),
-  ]);
-}
-
-function peumoSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.06, 0.08, 0.35, 5).translate(0, 0.17, 0), FAR_TRUNK, 0),
-    piece(
-      new IcosahedronGeometry(0.45, 0).scale(1.1, 0.75, 1.1).translate(0, 0.6, 0),
-      WHITE,
-      1,
-      farShade,
-    ),
-  ]);
-}
 
 /**
  * Raulí: tronco alto y recto y una copa ovalada que se angosta hacia arriba,
  * más esbelta que la del roble.
  */
-function rauliDetailed() {
-  const random = seeded(71);
-  const shade = canopyShade(0.45, 1.25);
-  const leaves = (geometry) => piece(geometry, WHITE, 1, shade);
-  return assemble([
-    piece(new CylinderGeometry(0.035, 0.065, 0.7, 7).translate(0, 0.35, 0), TRUNK_COLORS.rauli, 0),
-    leaves(blob(0.3, 1, random, 0.14).scale(1, 1.1, 1).translate(0, 0.72, 0)),
-    leaves(blob(0.25, 0, random).translate(0.03, 0.95, -0.02)),
-    leaves(blob(0.17, 0, random).translate(-0.02, 1.14, 0.02)),
-    leaves(blob(0.18, 0, random).translate(0.2, 0.66, 0.08)),
-    leaves(blob(0.18, 0, random).translate(-0.2, 0.68, -0.07)),
-  ]);
-}
-
-function rauliSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.04, 0.06, 0.6, 5).translate(0, 0.3, 0), FAR_TRUNK, 0),
-    piece(
-      new IcosahedronGeometry(0.3, 0).scale(1, 1.45, 1).translate(0, 0.85, 0),
-      WHITE,
-      1,
-      farShade,
-    ),
-  ]);
-}
 
 /**
  * Canelo: tronco delgado y claro y una copa cónica y compacta, en tres pisos
  * anchos (árbol de lugares húmedos, sagrado para el pueblo mapuche).
  */
-function caneloDetailed() {
-  const random = seeded(83);
-  const shade = canopyShade(0.35, 1.15);
-  const tiers = [
-    [0.3, 0.4, 0.55],
-    [0.24, 0.36, 0.8],
-    [0.16, 0.3, 1.02],
-  ].map(([radius, height, y], k) =>
-    piece(new ConeGeometry(radius, height, 8).rotateY(k * 0.5).translate(0, y, 0), WHITE, 1, shade),
-  );
-  return assemble([
-    piece(new CylinderGeometry(0.03, 0.05, 0.6, 6).translate(0, 0.3, 0), TRUNK_COLORS.canelo, 0),
-    ...tiers,
-    piece(blob(0.09, 0, random).translate(0, 1.16, 0), WHITE, 1, shade),
-  ]);
-}
-
-function caneloSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.035, 0.05, 0.45, 5).translate(0, 0.22, 0), FAR_TRUNK, 0),
-    piece(new ConeGeometry(0.27, 0.8, 6).translate(0, 0.72, 0), WHITE, 1, farShade),
-  ]);
-}
 
 /**
  * Olivillo: copa densa, oscura y en forma de huevo, sobre un tronco corto.
  */
-function olivilloDetailed() {
-  const random = seeded(97);
-  const shade = canopyShade(0.35, 1.2);
-  const leaves = (geometry) => piece(geometry, WHITE, 1, shade);
-  return assemble([
-    piece(new CylinderGeometry(0.05, 0.08, 0.5, 6).translate(0, 0.25, 0), TRUNK_COLORS.olivillo, 0),
-    leaves(blob(0.38, 1, random, 0.1).scale(1, 1.15, 1).translate(0, 0.78, 0)),
-    leaves(blob(0.24, 0, random).translate(0.24, 0.62, 0.1)),
-    leaves(blob(0.24, 0, random).translate(-0.25, 0.66, -0.08)),
-    leaves(blob(0.22, 0, random).translate(0, 0.6, -0.27)),
-    leaves(blob(0.22, 0, random).translate(0.02, 1.08, 0.03)),
-  ]);
-}
-
-function olivilloSimple() {
-  return assemble([
-    piece(new CylinderGeometry(0.06, 0.08, 0.45, 5).translate(0, 0.22, 0), FAR_TRUNK, 0),
-    piece(
-      new IcosahedronGeometry(0.4, 0).scale(0.95, 1.2, 0.95).translate(0, 0.8, 0),
-      WHITE,
-      1,
-      farShade,
-    ),
-  ]);
-}
 
 /**
  * Tipos de árbol de la maqueta, con sus dos modelos. Los nativos son las
@@ -393,15 +141,21 @@ export const TREE_KINDS = [
 ];
 
 export const TREE_MODELS = {
-  native: { detailed: nativeDetailed(), simple: nativeSimple() },
-  coigue: { detailed: coigueDetailed(), simple: coigueSimple() },
-  peumo: { detailed: peumoDetailed(), simple: peumoSimple() },
-  rauli: { detailed: rauliDetailed(), simple: rauliSimple() },
-  canelo: { detailed: caneloDetailed(), simple: caneloSimple() },
-  olivillo: { detailed: olivilloDetailed(), simple: olivilloSimple() },
-  pine: { detailed: pineDetailed(), simple: pineSimple() },
-  eucalyptus: { detailed: eucalyptusDetailed(), simple: eucalyptusSimple() },
+  native: { detailed: importedTree('native') },
+  coigue: { detailed: importedTree('coigue') },
+  peumo: { detailed: importedTree('peumo') },
+  rauli: { detailed: importedTree('rauli') },
+  canelo: { detailed: importedTree('canelo') },
+  olivillo: { detailed: importedTree('olivillo') },
+  pine: { detailed: importedTree('pine') },
+  eucalyptus: { detailed: importedTree('eucalyptus') },
+  /* Arbustos: solo se dibujan de cerca (NearForest), sin modelo de lejos. */
+  bush: { detailed: importedTree('bush') },
+  berryBush: { detailed: importedTree('berryBush') },
 };
+
+/** Arbustos del sotobosque y los matorrales (ver plantBushes). */
+export const BUSH_KINDS = ['bush', 'berryBush'];
 
 /**
  * Material de todos los árboles: color por vértice, el tono de cada árbol
@@ -452,6 +206,11 @@ vColor.xyz = mix(color.xyz, color.xyz * instanceColor.xyz, foliage);
 #ifdef USE_INSTANCING
 vec3 treeBase = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
 transformed *= 1.0 - smoothstep(treeFade.x, treeFade.y, distance(cameraPosition, treeBase));
+/* Arbustos (material detallado): solo dentro del círculo de lodFocus, con borde suave. */
+float lodOut = smoothstep(lodRadius * 0.75, lodRadius, distance(treeBase.xz, lodFocus.xz));
+#ifdef TREE_DETAILED
+transformed *= 1.0 - lodOut;
+#endif
 float sway = sin(windTime * 1.4 + instanceMatrix[3].x * 700.0 + instanceMatrix[3].z * 500.0);
 transformed.x += sway * 0.025 * position.y * position.y * foliage;
 transformed.z += cos(windTime * 1.1 + instanceMatrix[3].z * 600.0) * 0.015 * position.y * position.y * foliage;
@@ -462,16 +221,18 @@ transformed.z += cos(windTime * 1.1 + instanceMatrix[3].z * 600.0) * 0.015 * pos
 }
 
 /**
- * Roca: una masa irregular de pocas caras, de 1 de ancho y apoyada en y = 0
- * (la matriz de cada roca la achata y le da su tamaño).
+ * Rocas (Quaternius, CC0; ver convert-trees.mjs): tres formas, una con musgo, de 1 de
+ * ancho y 1 de alto con la base algo enterrada. La matriz de cada roca la achata y le
+ * da su tamaño; el color por vértice es relativo a la piedra y lo tiñe cada roca.
  */
-export const ROCK_MODEL = (() => {
-  const geometry = blob(0.5, 1, seeded(47), 0.32);
-  geometry.translate(0, 0.35, 0);
+export const ROCK_MODELS = TREE_SOURCES.rocks.map((rock) => {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(rock.position), 3));
+  geometry.setAttribute('color', new BufferAttribute(Float32Array.from(rock.color), 3));
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;
-})();
+});
 
 /**
  * Material de las rocas: facetado y mate; el tono lo pone cada roca.
@@ -479,8 +240,141 @@ export const ROCK_MODEL = (() => {
 export function rockMaterial() {
   return new MeshStandardMaterial({
     color: 0xffffff,
+    vertexColors: true,
     roughness: 0.95,
     metalness: 0,
     flatShading: true,
   });
+}
+
+/*
+ * Impostores: de lejos cada árbol es una imagen de su mismo modelo (2 triángulos)
+ * que gira para mirar a la cámara. El bosque entero cuesta menos de medio millón de
+ * triángulos y se ve en toda la maqueta; el modelo 3D solo se dibuja cerca de donde
+ * mira la cámara (NearForest), y los dos se cruzan en el mismo anillo (lodFocus).
+ */
+const IMPOSTOR_CELL = 128;
+/* Cuadro de cada imagen en unidades del modelo (1 de alto): un poco de holgura. */
+const IMPOSTOR_SIZE = 1.1;
+export const IMPOSTOR_GEOMETRY = new PlaneGeometry(IMPOSTOR_SIZE, IMPOSTOR_SIZE).translate(
+  0,
+  IMPOSTOR_SIZE / 2,
+  0,
+);
+
+const atlases = new WeakMap();
+
+/**
+ * Atlas con la imagen de cada especie (una celda por tipo de TREE_KINDS), dibujado
+ * una vez por renderer con los modelos de TREE_MODELS: follaje claro (el tono lo
+ * pone cada árbol) y luz suave, vistos de lado y algo desde arriba, como la cámara.
+ *
+ * @param {import('three').WebGLRenderer} renderer
+ * @returns {import('three').Texture}
+ */
+export function treeAtlas(renderer) {
+  if (atlases.has(renderer)) return atlases.get(renderer);
+  const target = new WebGLRenderTarget(IMPOSTOR_CELL * TREE_KINDS.length, IMPOSTOR_CELL, {
+    generateMipmaps: true,
+    minFilter: LinearMipmapLinearFilter,
+  });
+  const scene = new Scene();
+  scene.add(new HemisphereLight(0xffffff, 0x6b7a55, 1.6));
+  const sun = new DirectionalLight(0xffffff, 1.6);
+  sun.position.set(-1, 2, 2);
+  scene.add(sun);
+  const mesh = new Mesh(
+    TREE_MODELS[TREE_KINDS[0]].detailed,
+    new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }),
+  );
+  scene.add(mesh);
+  const half = IMPOSTOR_SIZE / 2;
+  const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 10);
+  /* Vistos algo desde arriba (~30°), como los mira la cámara del visor. */
+  camera.position.set(0, half + 1.9, 3.2);
+  camera.lookAt(0, half, 0);
+  const previous = {
+    target: renderer.getRenderTarget(),
+    color: renderer.getClearColor(new Color()),
+    alpha: renderer.getClearAlpha(),
+  };
+  renderer.setClearColor(0x000000, 0);
+  TREE_KINDS.forEach((kind, index) => {
+    mesh.geometry = TREE_MODELS[kind].detailed;
+    target.viewport.set(index * IMPOSTOR_CELL, 0, IMPOSTOR_CELL, IMPOSTOR_CELL);
+    target.scissor.copy(target.viewport);
+    target.scissorTest = true;
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, camera);
+  });
+  renderer.setRenderTarget(previous.target);
+  renderer.setClearColor(previous.color, previous.alpha);
+  atlases.set(renderer, target.texture);
+  return target.texture;
+}
+
+/**
+ * Material de los impostores de una especie: su celda del atlas, siempre de frente a
+ * la cámara (gira solo en vertical), iluminado como suelo para que siga el día y la
+ * noche, y oculto dentro del círculo donde va el modelo 3D (lodFocus, lodRadius).
+ *
+ * @param {import('three').Texture} atlas Ver treeAtlas.
+ * @param {string} kind
+ * @param {{ focus: { value: Vector3 }, radius: { value: number } }} lod
+ */
+export function impostorMaterial(atlas, kind, lod) {
+  const material = new MeshLambertMaterial({ map: atlas, alphaTest: 0.45 });
+  const cells = TREE_KINDS.length;
+  const index = TREE_KINDS.indexOf(kind);
+  material.customProgramCacheKey = () => 'tree-impostor';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.lodFocus = lod.focus;
+    shader.uniforms.lodRadius = lod.radius;
+    shader.uniforms.cell = { value: new Vector2(index / cells, 1 / cells) };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform vec3 lodFocus;
+uniform float lodRadius;
+uniform vec2 cell;`,
+      )
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+vMapUv = vec2(cell.x + uv.x * cell.y, uv.y);`,
+      )
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace(
+        '#include <project_vertex>',
+        `vec4 treeCenter = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+/*
+ * De frente a la cámara también en vertical: si solo girara en horizontal, vista desde
+ * arriba la imagen se aplasta y el árbol parece una paleta (copa chata sobre un palo).
+ */
+vec3 across = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+vec3 upward = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+/* Un poco más ancho que el modelo: de lejos la copa se lee mejor. */
+float treeWide = length(instanceMatrix[0].xyz) * 1.15;
+float treeTall = length(instanceMatrix[1].xyz);
+/* Dentro del círculo del modelo 3D no se ve (anillo suave, igual que el 3D). */
+float outside = smoothstep(lodRadius * 0.75, lodRadius, distance(treeCenter.xz, lodFocus.xz));
+vec3 world = treeCenter.xyz + (across * transformed.x * treeWide + upward * transformed.y * treeTall) * outside;
+vec4 mvPosition = viewMatrix * vec4(world, 1.0);
+gl_Position = projectionMatrix * mvPosition;`,
+      );
+    /*
+     * De lejos la imagen usa mipmaps cada vez más chicos y su transparencia se promedia:
+     * los árboles se adelgazaban hasta casi desaparecer. Se sube la opacidad según el
+     * nivel de mipmap (corrección conocida de «alpha to coverage» sin multimuestreo).
+     */
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+vec2 atlasTexels = vec2(fwidth(vMapUv.x) * ${IMPOSTOR_CELL * TREE_KINDS.length}.0, fwidth(vMapUv.y) * ${IMPOSTOR_CELL}.0);
+diffuseColor.a *= 1.0 + max(log2(max(atlasTexels.x, atlasTexels.y)), 0.0) * 0.35;`,
+    );
+  };
+  return material;
 }

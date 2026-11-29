@@ -399,6 +399,27 @@
         "modelKind": null,
         "icon": null
       }
+    },
+    {
+      "type": "Feature",
+      "id": 20,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -71.741954,
+          -37.681863
+        ]
+      },
+      "properties": {
+        "id": 20,
+        "name": "Cervecería Huequecura",
+        "layerId": 3,
+        "layerSlug": "tourism",
+        "tourStop": null,
+        "secret": false,
+        "modelKind": "brewery",
+        "icon": "brewery"
+      }
     }
   ]
 }

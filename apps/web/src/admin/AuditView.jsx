@@ -3,7 +3,7 @@ import { adminApi } from './api.js';
 import { Notice } from './ui.jsx';
 
 const ACTIONS = { create: 'Creó', update: 'Editó', delete: 'Eliminó', restore: 'Restauró' };
-const ENTITIES = { point: 'lugar', image: 'foto', layer: 'capa' };
+const ENTITIES = { point: 'lugar', image: 'foto', layer: 'capa', settings: 'configuración' };
 
 /**
  * Historial: los últimos 100 cambios hechos desde el panel.

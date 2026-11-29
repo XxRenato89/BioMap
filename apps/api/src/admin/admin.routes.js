@@ -5,13 +5,16 @@ import express, { Router } from 'express';
 import { z } from 'zod';
 import { recordAudit } from '../audit/audit.service.js';
 import { HttpError } from '../http/errors.js';
+import { optimizeImage } from './image.js';
 import { hashPassword, passwordProblem, verifyPassword } from './password.js';
 import {
   createSessionToken,
   readCookie,
   readSessionToken,
+  readSignedId,
   SESSION_COOKIE,
   SESSION_TTL_MS,
+  signId,
 } from './session.js';
 
 /* Bloqueo por fuerza bruta: tantos fallos en esta ventana bloquean el usuario. */
@@ -36,12 +39,44 @@ const text = (max) => z.string().trim().min(1).max(max);
 
 const kind = z.string().regex(/^[A-Za-z]{1,24}$/);
 
+/*
+ * Configuración del visor editable en el panel (segundos y textos). Lo que no
+ * está guardado toma el valor del build (VITE_*).
+ */
+const SETTING_FIELDS = {
+  restS: z.number().int().min(10).max(600),
+  idleTimeoutS: z.number().int().min(30).max(1800),
+  idleWarningS: z.number().int().min(5).max(60),
+  attractDelayS: z.number().int().min(0).max(1800),
+  publicUrl: z.url({ protocol: /^https?$/ }).max(200),
+  kioskWifi: text(60),
+};
+/* Al guardar, null en una clave la devuelve al valor del build. */
+const settingsChanges = z
+  .object(Object.fromEntries(Object.entries(SETTING_FIELDS).map(([k, v]) => [k, v.nullable()])))
+  .partial()
+  .strict();
+
+/* Acciones del visitante que guarda el visor (ver apps/web/src/api/analytics.js). */
+const EVENT_TYPES = ['point_open', 'tour_complete', 'button', 'search', 'search_empty'];
+const SOURCES = ['kiosk', 'direct', 'qr_panel', 'qr_point', 'qr_passport', 'qr_attract'];
+
 /**
  * Esquema de un punto. Las coordenadas deben caer dentro de la maqueta.
  *
  * @param {[[number, number], [number, number]]} bounds [[oeste, sur], [este, norte]]
  */
-function pointSchema([[west, south], [east, north]]) {
+/*
+ * Los lugares pueden estar hasta POI_MARGIN_KM fuera de la maqueta detallada, sobre el
+ * relieve de contexto que el visor dibuja alrededor (un lugar a pocos pasos del borde no
+ * queda fuera). Debe coincidir con POI_MARGIN_KM del visor (apps/web/src/config.js).
+ */
+export const POI_MARGIN_KM = 2;
+
+function pointSchema([[w, s], [e, n]]) {
+  const dLat = POI_MARGIN_KM / 111.32;
+  const dLng = POI_MARGIN_KM / (111.32 * Math.cos((((s + n) / 2) * Math.PI) / 180));
+  const [west, south, east, north] = [w - dLng, s - dLat, e + dLng, n + dLat];
   return z.object({
     name: text(120),
     description: z.string().trim().max(5000).default(''),
@@ -118,20 +153,22 @@ export function createAdminRouter({
   const router = Router();
   const point = pointSchema(mapBounds);
 
-  const setSession = (req, res, user) =>
+  /* expiresAt: al renovar por uso se mantiene el vencimiento original (máximo 8 h desde el ingreso). */
+  const setSession = (req, res, user, expiresAt = now() + SESSION_TTL_MS) =>
     res.cookie(
       SESSION_COOKIE,
       createSessionToken(
         { userId: user.id, passwordChangedAt: user.passwordChangedAt },
         sessionSecret,
         now(),
+        expiresAt,
       ),
       {
         httpOnly: true,
         sameSite: 'strict',
         secure: req.secure,
         path: '/api/admin',
-        maxAge: SESSION_TTL_MS,
+        maxAge: Math.max(0, expiresAt - now()),
       },
     );
 
@@ -143,8 +180,12 @@ export function createAdminRouter({
     lastLoginAt: user.lastLoginAt,
   });
 
-  /* Quién está conectado: sesión válida, usuario activo y misma contraseña. */
-  async function authenticate(req, _res, next) {
+  /*
+   * Quién está conectado: sesión válida, usuario activo y misma contraseña. Cada uso
+   * renueva el "último uso" de la sesión (a lo más una vez por minuto), así solo se
+   * cierra tras SESSION_IDLE_MS sin tocar el panel.
+   */
+  async function authenticate(req, res, next) {
     const session = readSessionToken(
       readCookie(req.headers.cookie, SESSION_COOKIE),
       sessionSecret,
@@ -158,6 +199,7 @@ export function createAdminRouter({
     ) {
       throw new HttpError(401, 'UNAUTHENTICATED', 'Inicia sesión para continuar');
     }
+    if (now() - session.lastActive > 60_000) setSession(req, res, user, session.expiresAt);
     req.adminUser = user;
     next();
   }
@@ -301,10 +343,21 @@ export function createAdminRouter({
       if (!(await repo.findPoint(pointId))) {
         throw new HttpError(404, 'POINT_NOT_FOUND', 'El punto no existe');
       }
+      /* Achicada y en WebP: una foto de celular de 8 MB queda en unos cientos de KB. */
+      let image;
+      try {
+        image = await optimizeImage(req.body, meta.kind);
+      } catch {
+        throw new HttpError(
+          415,
+          'UNSUPPORTED_IMAGE',
+          'No pude leer esa foto. Prueba con otra JPG, PNG o WebP',
+        );
+      }
       /* Nombre generado: nunca se usa el nombre que manda el navegador. */
-      const filePath = `uploads/${pointId}-${randomUUID()}.${type.ext}`;
+      const filePath = `uploads/${pointId}-${randomUUID()}.${image.ext}`;
       await mkdir(path.join(mediaDir, 'uploads'), { recursive: true });
-      await writeFile(path.join(mediaDir, filePath), req.body);
+      await writeFile(path.join(mediaDir, filePath), image.buffer);
       const isMain = meta.isMain === 'true' && meta.kind === 'photo';
       const imageId = await repo.addImage({ pointId, filePath, ...meta, isMain });
       await changed(req, 'create', 'image', imageId, { pointId, filePath });
@@ -357,22 +410,39 @@ export function createAdminRouter({
     return [new Date(start), new Date(end)];
   };
 
-  router.get('/stats', async (req, res) => res.json(await repo.visitStats(...period(req.query))));
+  router.get('/stats', async (req, res) => res.json(await repo.stats(...period(req.query))));
 
   router.get('/stats.csv', async (req, res) => {
     const [from, to] = period(req.query);
-    const { byPoint, byDay } = await repo.visitStats(from, to);
+    const stats = await repo.stats(from, to);
     /* Comillas dobles escapadas; y nada que Excel lea como fórmula. */
     const cell = (value) => {
       const s = String(value ?? '');
       return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
     };
+    const { summary: t } = stats;
+    const ranking = (title, rows) => [[], [title, 'Veces'], ...rows.map((r) => [r.key, r.count])];
     const lines = [
-      ['Lugar', 'Visitas'],
-      ...byPoint.map((row) => [row.name, row.visits]),
+      [
+        'Visitas',
+        'Dispositivos',
+        'Desde teléfono',
+        'Duración media (s)',
+        'Abrieron un lugar',
+        'Completaron el recorrido',
+      ],
+      [t.sessions, t.devices, t.phoneSessions, t.avgSeconds, t.withPoint, t.withTour],
       [],
-      ['Día', 'Visitas a lugares', 'Recorridos completos'],
-      ...byDay.map((row) => [row.day, row.visits, row.tours]),
+      ['Lugar', 'Visitas'],
+      ...stats.byPoint.map((row) => [row.name, row.visits]),
+      [],
+      ['Día', 'Visitas', 'Lugares abiertos', 'Recorridos completos'],
+      ...stats.byDay.map((row) => [row.day, row.sessions, row.visits, row.tours]),
+      ...ranking('Origen', stats.sources),
+      ...ranking('Idioma', stats.languages),
+      ...ranking('Botón', stats.buttons),
+      ...ranking('Búsqueda', stats.searches),
+      ...ranking('Búsqueda sin resultado', stats.emptySearches),
     ].map((row) => row.map(cell).join(';'));
     const day = (d) => d.toISOString().slice(0, 10);
     res
@@ -381,29 +451,82 @@ export function createAdminRouter({
       .send(`${BOM}${lines.join('\r\n')}\r\n`);
   });
 
+  router.get('/settings', async (_req, res) => res.json(await repo.getSettings()));
+
+  router.put('/settings', async (req, res) => {
+    const data = parse(settingsChanges, req.body);
+    await repo.saveSettings(data);
+    await changed(req, 'update', 'settings', 1, data);
+    res.json(await repo.getSettings());
+  });
+
   router.get('/audit', async (_req, res) => res.json(await repo.listAudit(100)));
 
   return router;
 }
 
 /**
- * Ruta pública POST /api/events: el visor registra una visita (ficha abierta
- * o recorrido completo), sin datos personales.
+ * Rutas públicas del visor, sin datos personales:
+ * - POST /api/sessions abre una visita y devuelve dos tokens firmados: el del
+ *   dispositivo (el visor lo guarda y lo reenvía en sus próximas visitas) y el
+ *   de la visita.
+ * - POST /api/events guarda un lote de acciones de una visita.
+ * - GET /api/settings: la configuración del visor guardada en el panel.
  *
- * @param {{ adminRepository: { recordVisit: Function } }} deps
+ * @param {{ adminRepository: { startSession: Function, recordEvents: Function,
+ *   getSettings: Function }, sessionSecret: string }} deps
  */
-export function createEventsRouter({ adminRepository }) {
+export function createEventsRouter({ adminRepository: repo, sessionSecret }) {
   const router = Router();
-  router.post('/', async (req, res) => {
-    const event = parse(
+
+  router.post('/sessions', async (req, res) => {
+    const body = parse(
       z.object({
-        type: z.enum(['point_open', 'tour_complete']),
-        pointId: id.nullable().optional(),
+        device: z.string().max(200).optional(),
+        kind: z.enum(['kiosk', 'phone']),
+        language: z
+          .string()
+          .regex(/^[a-z]{2}$/)
+          .optional(),
+        source: z.enum(SOURCES),
       }),
       req.body,
     );
-    await adminRepository.recordVisit(event);
+    /* Un token de dispositivo inválido o viejo cuenta como dispositivo nuevo. */
+    const { sessionId, deviceId } = await repo.startSession({
+      ...body,
+      deviceId: readSignedId(body.device, sessionSecret),
+    });
+    res
+      .status(201)
+      .json({ device: signId(deviceId, sessionSecret), session: signId(sessionId, sessionSecret) });
+  });
+
+  /* shortcut: sin límite de frecuencia por visita; red local cerrada. Agregarlo si se abre a internet. */
+  router.post('/events', async (req, res) => {
+    const { session, events } = parse(
+      z.object({
+        session: z.string().max(200),
+        events: z
+          .array(
+            z.object({
+              type: z.enum(EVENT_TYPES),
+              target: z.string().trim().min(1).max(80).nullable().optional(),
+              pointId: id.nullable().optional(),
+            }),
+          )
+          .min(1)
+          .max(50),
+      }),
+      req.body,
+    );
+    const sessionId = readSignedId(session, sessionSecret);
+    if (!sessionId) throw new HttpError(401, 'INVALID_SESSION', 'Visita desconocida');
+    await repo.recordEvents(sessionId, events);
     res.status(204).end();
   });
+
+  router.get('/settings', async (_req, res) => res.json(await repo.getSettings()));
+
   return router;
 }

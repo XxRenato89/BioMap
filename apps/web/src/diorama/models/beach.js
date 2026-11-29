@@ -1,5 +1,5 @@
 import { Group } from 'three';
-import { box, cone, cyl, grassPad, mat, prism, sand, stone, thatch, wood } from './materials.js';
+import { box, cone, cyl, grassPad, mat, prism, stone, thatch, wood } from './materials.js';
 
 const towel = (key, color) => mat(key, color, { roughness: 0.95 });
 
@@ -11,7 +11,6 @@ const towel = (key, color) => mat(key, color, { roughness: 0.95 });
  */
 export function buildBeach() {
   const g = new Group();
-  g.add(box(7.5, 0.12, 5, sand(), 0, 0.06, 0));
   /* Quitasoles con su toalla al lado. */
   [
     [-2.4, -0.6, 0xd9534f],
@@ -31,6 +30,12 @@ export function buildBeach() {
   g.add(box(0.9, 0.9, 0.9, wood(), 3, 0.57, 1.3));
   g.add(cyl(0.04, 0.04, 1.6, 6, wood(), 3.35, 1.8, 1.65));
   g.add(box(0.5, 0.3, 0.03, mat('flagGreen', 0x4f9d3a), 3.62, 2.42, 1.65));
+  /*
+   * El modelo se ubica en la orilla (+z hacia el agua): sin la placa de arena (la arena
+   * ahora es del terreno, ver data/sites.js), todo va 2,2 hacia tierra para que los
+   * quitasoles no queden flotando sobre el agua.
+   */
+  for (const child of g.children) child.position.z -= 2.2;
   return g;
 }
 

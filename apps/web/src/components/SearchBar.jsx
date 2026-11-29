@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
+import { useSearchTracking } from '../api/analytics.js';
 import { useTranslation } from 'react-i18next';
 import { getPoiIcon } from '../map/poiIcon.jsx';
 
@@ -22,6 +23,7 @@ export default function SearchBar({ points, onPick }) {
     const q = plain(query.trim());
     return points.filter((feature) => !q || plain(feature.properties.name).includes(q)).slice(0, 6);
   }, [points, query]);
+  useSearchTracking(query, results.length);
 
   const pick = (id) => {
     setOpen(false);
@@ -31,7 +33,7 @@ export default function SearchBar({ points, onPick }) {
 
   return (
     <div className="relative w-[500px]" data-obstacle>
-      <div className="panel flex h-[60px] items-center gap-3 rounded-[30px] px-6">
+      <div className="panel flex h-[60px] items-center gap-3 rounded-[30px] px-6 focus-within:outline-4 focus-within:outline-solid focus-within:outline-offset-3 focus-within:outline-[var(--focus)]">
         <span className="font-display font-extrabold text-xl tracking-wide">BioMap</span>
         <span className="h-7 w-px bg-forest/20" aria-hidden="true" />
         <Search size={24} aria-hidden="true" className="flex-none" />
@@ -40,7 +42,8 @@ export default function SearchBar({ points, onPick }) {
           className="min-w-0 flex-1 border-0 bg-transparent text-[length:var(--fs-button)] text-forest outline-none placeholder:text-muted"
           placeholder={t('search.placeholder')}
           aria-label={t('search.label')}
-          aria-controls={listId}
+          /* Solo apunta a la lista cuando existe (si no, el id no lleva a nada). */
+          aria-controls={open ? listId : undefined}
           autoComplete="off"
           value={query}
           onFocus={() => setOpen(true)}

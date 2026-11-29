@@ -17,6 +17,7 @@ import {
   FRONT_ROAD,
   buildAngosturaFront,
 } from '../models/angosturaFront.js';
+import { mergeByMaterial } from '../models/merge.js';
 import { buildEmbankment } from '../builders/dam.js';
 import { ROAD_WIDTHS } from '../utils/osm.js';
 import { metersToY } from '../utils/projection.js';
@@ -43,14 +44,30 @@ const ROAD_MARGIN = 0.003;
  * ¿Está (x, z) sobre algún camino cercano a la planta? (con su ancho real).
  */
 function roadTest(roads, ring, projection) {
+  /* Caja de la planta con 0,3 km de holgura: descarta de una vez los caminos lejanos. */
+  const lngs = ring.map(([a]) => a);
+  const lats = ring.map(([, b]) => b);
+  const box = [
+    Math.min(...lngs) - 0.3 / 88,
+    Math.min(...lats) - 0.3 / 111,
+    Math.max(...lngs) + 0.3 / 88,
+    Math.max(...lats) + 0.3 / 111,
+  ];
   const near = (lng, lat) =>
+    lng >= box[0] &&
+    lng <= box[2] &&
+    lat >= box[1] &&
+    lat <= box[3] &&
     ring.some(([a, b]) => Math.hypot((lng - a) * 88, (lat - b) * 111) < 0.3);
   const segments = [];
   for (const road of roads) {
-    if (!road.line.some(([lng, lat]) => near(lng, lat))) continue;
     const reach = (ROAD_WIDTHS[road.kind] ?? 4) / 2000 + ROAD_MARGIN;
-    const pts = road.line.map((point) => projection.toWorld(point));
-    for (let k = 1; k < pts.length; k += 1) segments.push([pts[k - 1], pts[k], reach]);
+    /* Solo los tramos cerca de la planta: un camino largo que pasa por ahí no suma los demás. */
+    for (let k = 1; k < road.line.length; k += 1) {
+      const [a, b] = [road.line[k - 1], road.line[k]];
+      if (near(...a) || near(...b))
+        segments.push([projection.toWorld(a), projection.toWorld(b), reach]);
+    }
   }
   return (x, z) =>
     segments.some(([a, b, reach]) => {
@@ -134,7 +151,11 @@ export default function AngosturaDam({ shadows = false }) {
   );
 
   /* El primer punto de la planta es el estribo norte, donde está el vertedero. */
-  const front = useMemo(() => buildAngosturaFront({ spillwayEnd: fit.startEnd }), [fit]);
+  /* Unido por material: el frente son ~180 piezas y pasa a una llamada de dibujo por color. */
+  const front = useMemo(
+    () => mergeByMaterial(buildAngosturaFront({ spillwayEnd: fit.startEnd })),
+    [fit],
+  );
   /*
    * Presa de enrocado: corre por el frente desde el vertedero y curva hasta la
    * planta del muro lateral.

@@ -17,6 +17,7 @@ export { buildWater, WATER_LIFT } from './water.js';
 export {
   plantForest,
   plantFringe,
+  plantBushes,
   plantRocks,
   treeKind,
   plantationSpecies,

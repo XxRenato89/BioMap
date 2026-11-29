@@ -146,7 +146,6 @@ export default function PathPainter() {
   const { surfaceAt: heightAt } = useDiorama();
   const material = useMemo(pathMaterial, []);
   const progress = useRef(0);
-  const lastAt = useRef({ x: NaN, z: NaN });
 
   const route = useMemo(() => {
     if (!path || path.length < 2) return null;
@@ -160,7 +159,7 @@ export default function PathPainter() {
   }, [route]);
   useEffect(() => () => material.dispose(), [material]);
 
-  useFrame(({ clock, invalidate }) => {
+  useFrame(({ clock }) => {
     if (!route) return;
     /* Avance: el punto del eje más cercano a la mascota, buscando hacia adelante. */
     const at = useAvatarStore.getState().currentPosition;
@@ -177,11 +176,11 @@ export default function PathPainter() {
     progress.current = best;
     material.uniforms.uDone.value = points[best].along;
     material.uniforms.uTime.value = clock.elapsedTime;
-    /* A fps completos solo mientras la mascota camina; quieta, basta el reloj del agua. */
-    if (at.x !== lastAt.current.x || at.z !== lastAt.current.z) {
-      lastAt.current = { x: at.x, z: at.z };
-      invalidate();
-    }
+    /*
+     * Sin invalidate(): pedir cuadros cada vez que la mascota se mueve dejaba la maqueta
+     * dibujándose a fps máximos para siempre (Quibar siempre camina). Avanza con el reloj
+     * del agua (ambientFps del nivel), que basta para que su paso se vea continuo.
+     */
   });
 
   if (!route) return null;

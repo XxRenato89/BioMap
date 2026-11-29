@@ -1,6 +1,7 @@
 import compression from 'compression';
 import express from 'express';
 import helmet from 'helmet';
+import path from 'node:path';
 import { pinoHttp } from 'pino-http';
 import { createAdminRouter, createEventsRouter } from './admin/admin.routes.js';
 import { createTtsRouter } from './tts/tts.routes.js';
@@ -61,6 +62,10 @@ export function createApp({
           'img-src': ["'self'", 'data:', 'blob:'],
           /* La voz de Quibar llega como audio y se reproduce desde un blob:. */
           'media-src': ["'self'", 'blob:'],
+          /* three.js descomprime los modelos 3D con WebAssembly; esto no habilita eval(). */
+          'script-src': ["'self'", "'wasm-unsafe-eval'"],
+          /* Y lee sus texturas (p. ej. la de Quibar) con fetch() desde un blob:. */
+          'connect-src': ["'self'", 'blob:'],
           'upgrade-insecure-requests': null,
         },
       },
@@ -94,10 +99,10 @@ export function createApp({
   );
   if (tts) api.use('/tts', createTtsRouter(tts));
   if (admin) {
-    api.use('/events', createEventsRouter(admin));
+    api.use(createEventsRouter(admin));
     api.use('/admin', createAdminRouter({ db, cache, mediaDir, mediaBaseUrl, ...admin }));
   } else {
-    api.use(['/events', '/admin'], (_req, res) =>
+    api.use(['/sessions', '/events', '/settings', '/admin'], (_req, res) =>
       res.status(503).json({
         error: { code: 'ADMIN_UNAVAILABLE', message: 'El panel necesita la base de datos' },
       }),
@@ -118,6 +123,40 @@ export function createApp({
    * ruta que no sea de la API, su index.html.
    */
   if (webDir) {
+    /*
+     * Copia ya comprimida al compilar (apps/web/scripts/precompress.mjs): el
+     * mini PC no comprime el relieve (20 MB) por cada teléfono. Brotli si el
+     * navegador lo acepta (solo por https), si no gzip (http del kiosco); sin
+     * copia, sigue el archivo normal.
+     * Sin ruta en app.use: con una, Express recortaría req.path.
+     */
+    app.use((req, res, next) => {
+      if (!/\.[a-z0-9]+$/i.test(req.path) || !['GET', 'HEAD'].includes(req.method)) return next();
+      const accepted = req.get('accept-encoding') ?? '';
+      const encodings = [
+        ['br', '.br'],
+        ['gzip', '.gz'],
+      ].filter(([name]) => new RegExp(`\\b${name}\\b`).test(accepted));
+      const immutable = req.path.startsWith('/assets/');
+      res.vary('Accept-Encoding');
+      const tryNext = () => {
+        const [encoding, suffix] = encodings.shift() ?? [];
+        if (!encoding) return next();
+        res.type(path.extname(req.path)).set('Content-Encoding', encoding);
+        /* `root` hace que send rechace rutas con "..": no sale de webDir. */
+        res.sendFile(
+          `${req.path}${suffix}`,
+          { root: webDir, immutable, maxAge: immutable ? '365d' : '1h' },
+          (error) => {
+            if (!error || res.headersSent) return;
+            res.removeHeader('Content-Encoding');
+            res.removeHeader('Content-Type');
+            tryNext();
+          },
+        );
+      };
+      tryNext();
+    });
     /* Los archivos del build llevan su huella en el nombre: no cambian nunca. */
     app.use(
       '/assets',
