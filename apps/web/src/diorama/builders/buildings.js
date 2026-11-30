@@ -62,16 +62,16 @@ export function buildBuildings(buildings, heightAt, projection) {
           }
         }
       };
-      if (!band) {
+      if (band) {
+        /* Franja de ventanales (`band`: color y desde/hasta, fracción del alto sobre el suelo). */
+        const y1 = maxGround + (top - maxGround) * band.from;
+        const y2 = maxGround + (top - maxGround) * band.to;
+        strip(base, y1, wallBase, wall);
+        strip(y1, y2, band.color, band.color);
+        strip(y2, top, wall, wall);
+      } else {
         strip(base, top, wallBase, wall);
-        return;
       }
-      /* Franja de ventanales (`band`: color y desde/hasta, fracción del alto sobre el suelo). */
-      const y1 = maxGround + (top - maxGround) * band.from;
-      const y2 = maxGround + (top - maxGround) * band.to;
-      strip(base, y1, wallBase, wall);
-      strip(y1, y2, band.color, band.color);
-      strip(y2, top, wall, wall);
     });
   }
   const geometry = new BufferGeometry();

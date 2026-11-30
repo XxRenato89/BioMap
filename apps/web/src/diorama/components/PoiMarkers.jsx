@@ -363,10 +363,29 @@ export function PoiMarkers({
      */
     const isUpdateFrame = now - lastUpdate.current > (now - view.still > 90 ? 100 : 250);
     if (isUpdateFrame) lastUpdate.current = now;
+    /*
+     * Paneles de la interfaz (data-obstacle: buscador, barra de hora, dock...): un pin
+     * que queda debajo no se puede tocar ni leer, así que se oculta en vez de asomar.
+     * Se miden ANTES de tocar el DOM de los pines: leer medidas después de escribir
+     * obliga al navegador a recalcular el diseño (revisión de Corvy).
+     */
+    const panels = isUpdateFrame
+      ? [...document.querySelectorAll('[data-obstacle]')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            x: r.left - (size.left ?? 0),
+            y: r.top - (size.top ?? 0),
+            width: r.width,
+            height: r.height,
+          };
+        })
+      : [];
 
     const anchors = {};
     let order = 0;
     const items = [];
+    /* Escrituras al DOM juntas, después de medir (si se intercalan, cada medida recalcula el diseño). */
+    const occludedWrites = [];
 
     for (const [id, entry] of registry) {
       order += 1;
@@ -376,7 +395,7 @@ export function PoiMarkers({
       if (entry.selected || isUpdateFrame) {
         projected.copy(entry.anchor).project(camera);
         if (projected.z > 1) {
-          if (isUpdateFrame) element.dataset.occluded = 'true';
+          if (isUpdateFrame) occludedWrites.push([element, 'true']);
           continue;
         }
         if (entry.selected)
@@ -394,8 +413,7 @@ export function PoiMarkers({
           const occluded =
             !entry.selected &&
             isOccluded(camera.position, entry.anchor, heightAt, projection, 0.003);
-          if (element.dataset.occluded !== String(occluded))
-            element.dataset.occluded = String(occluded);
+          occludedWrites.push([element, String(occluded)]);
 
           /* Ancho real de la placa (medido cuando se ve); si está oculta, estimado por letras. */
           const measured = entry.label?.getBoundingClientRect().width;
@@ -421,6 +439,9 @@ export function PoiMarkers({
       }
     }
 
+    for (const [element, value] of occludedWrites)
+      if (element.dataset.occluded !== value) element.dataset.occluded = value;
+
     if (isUpdateFrame && items.length > 0) {
       /*
        * Los pines que se pisan en pantalla se juntan en uno solo con el número
@@ -428,19 +449,6 @@ export function PoiMarkers({
        */
       const groups = clusterPins(items, CLUSTER_PX * pinScale);
       const itemById = new Map(items.map((item) => [String(item.id), item]));
-      /*
-       * Paneles de la interfaz (data-obstacle: buscador, barra de hora, dock...): un pin
-       * que queda debajo no se puede tocar ni leer, así que se oculta en vez de asomar.
-       */
-      const panels = [...document.querySelectorAll('[data-obstacle]')].map((el) => {
-        const r = el.getBoundingClientRect();
-        return {
-          x: r.left - (size.left ?? 0),
-          y: r.top - (size.top ?? 0),
-          width: r.width,
-          height: r.height,
-        };
-      });
       const underPanel = (item) =>
         Boolean(item) &&
         panels.some(
