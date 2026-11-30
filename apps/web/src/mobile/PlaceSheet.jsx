@@ -97,6 +97,8 @@ export default function PlaceSheet({
               : layer
                 ? layerName(t, layer)
                 : t('m.place')}
+            {/* Sello de visitado siempre en el mismo lugar, junto a la capa o la parada. */}
+            {visited && <StampBadge className="ml-1 text-xs" />}
           </p>
           <h2
             id="m-place-title"
@@ -183,18 +185,15 @@ export default function PlaceSheet({
           {t('m.directions')}
           <span className="sr-only">{t('m.newWindow')}</span>
         </a>
-        {visited && (
-          <p className="m-0 mt-4">
-            <StampBadge className="text-base" />
-          </p>
-        )}
         {next && (
           <button
             type="button"
             className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-full border-0 bg-forest-light px-5 text-lg font-bold text-white shadow-[0_6px_18px_rgba(28,117,188,0.35)] transition-transform duration-150 active:scale-[0.98]"
             onClick={() => onNext(next.properties.id)}
           >
-            <span className="truncate">{t('sheet.next', { name: next.properties.name })}</span>
+            <span className="line-clamp-2 text-center leading-tight">
+              {t('sheet.next', { name: next.properties.name })}
+            </span>
             <ArrowRight size={22} aria-hidden="true" className="flex-none" />
           </button>
         )}
