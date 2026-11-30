@@ -67,8 +67,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'history',
     name: 'Sector Lo Nieve',
     description: draft('Localidad rural junto al río Huequecura, al norte del embalse.'),
-    lng: -71.766676,
-    lat: -37.701958,
+    lng: -71.7656,
+    lat: -37.699,
     secret: true,
   },
   {
@@ -77,8 +77,8 @@ export const SAMPLE_POINTS = [
     description: draft(
       'Área natural junto a la central y el embalse, con senderos entre bosque nativo, playas, campings y un mirador.',
     ),
-    lng: -71.8154768,
-    lat: -37.7106418,
+    lng: -71.8155,
+    lat: -37.7087,
     tourStop: 2,
   },
   {
@@ -88,8 +88,8 @@ export const SAMPLE_POINTS = [
       'Colección de árboles junto a la playa de Quilaco, en la ribera sur del embalse.',
     ),
     /* El pin de Google cae en el letrero de la entrada; el sendero va por el bosque al poniente. */
-    lng: -71.79434,
-    lat: -37.74261,
+    lng: -71.7945,
+    lat: -37.7442,
   },
   {
     layerSlug: 'ecology',
@@ -120,8 +120,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'tourism',
     name: 'Mirador Central Angostura',
     description: draft('Vista a la represa, junto al Biobío al pie de la presa.'),
-    lng: -71.81516,
-    lat: -37.7102651,
+    lng: -71.814,
+    lat: -37.7103,
   },
   {
     layerSlug: 'tourism',
@@ -160,8 +160,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'tourism',
     name: 'Playa Quilaco',
     description: draft('Playa pública en la ribera sur del embalse, junto al Arboretum.'),
-    lng: -71.7939082,
-    lat: -37.7415318,
+    lng: -71.7966,
+    lat: -37.7431,
     tourStop: 4,
   },
   {
@@ -177,8 +177,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'tourism',
     name: 'Camping Trompelhueno de Quilaco',
     description: draft('Camping y playa en la ribera sur del embalse, con quinchos de paja.'),
-    lng: -71.79239,
-    lat: -37.7426992,
+    lng: -71.7909,
+    lat: -37.7442,
   },
   {
     layerSlug: 'tourism',

@@ -8,7 +8,7 @@ export const SITES = [
   { name: 'Camping Los Notros', center: [-71.7987735, -37.7264148], radius: 0.07, ground: 'grass' },
   {
     name: 'Camping Trompelhueno de Quilaco',
-    center: [-71.79239, -37.7426992],
+    center: [-71.7909, -37.7442],
     radius: 0.07,
     ground: 'grass',
   },
@@ -19,7 +19,7 @@ export const SITES = [
     ground: 'grass',
   },
   { name: 'Playa Santa Bárbara', center: [-71.7977756, -37.7075806], radius: 0.07, ground: 'sand' },
-  { name: 'Playa Quilaco', center: [-71.7939082, -37.7415318], radius: 0.06, ground: 'sand' },
+  { name: 'Playa Quilaco', center: [-71.7966, -37.7431], radius: 0.06, ground: 'sand' },
   {
     name: 'Cervecería Huequecura',
     center: [-71.741954, -37.681863],
