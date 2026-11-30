@@ -188,3 +188,26 @@ describe('plantForest cap', () => {
     expect(zs.filter((z) => z > 0.2).length).toBeGreaterThan(20);
   });
 });
+
+describe('buildBuildings band', () => {
+  it('splits the walls into base, window band and top when the palette has a band', async () => {
+    const { buildBuildings } = await import('./buildings.js');
+    const ring = [
+      [0, 0],
+      [0.001, 0],
+      [0.001, 0.001],
+      [0, 0.001],
+      [0, 0],
+    ];
+    const projection = { toWorld: ([x, z]) => ({ x, z }) };
+    const plain = buildBuildings([{ ring, height: 6 }], () => 0, projection);
+    const banded = buildBuildings(
+      [{ ring, height: 6, palette: { band: { color: [0, 0, 1], from: 0.3, to: 0.8 } } }],
+      () => 0,
+      projection,
+    );
+    /* Techo (2 triángulos) + 4 muros: 1 tramo cada uno sin franja, 3 con franja. */
+    expect(plain.getAttribute('position').count).toBe(6 + 4 * 6);
+    expect(banded.getAttribute('position').count).toBe(6 + 4 * 18);
+  });
+});

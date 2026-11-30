@@ -29,7 +29,7 @@ export function buildBuildings(buildings, heightAt, projection) {
     for (let k = 0; k < 3; k += 1) colors.push(...tint);
   };
   for (const { ring: line, height, palette = {} } of buildings) {
-    const { roof = ROOF, wall = WALL, base: wallBase = WALL_BASE } = palette;
+    const { roof = ROOF, wall = WALL, base: wallBase = WALL_BASE, band } = palette;
     const ring = line.slice(0, -1).map((point) => projection.toWorld(point));
     if (ring.length < 3) continue;
     const ground = ring.map(({ x, z }) => heightAt(x, z));
@@ -48,17 +48,30 @@ export function buildBuildings(buildings, heightAt, projection) {
     ring.forEach((p, k) => {
       const q = ring[(k + 1) % ring.length];
       const [a, b] = clockwise ? [p, q] : [q, p];
-      const low = (point) => ({ point: [point.x, base, point.z], tint: wallBase });
-      const high = (point) => ({ point: [point.x, top, point.z], tint: wall });
-      for (const face of [
-        [low(a), low(b), high(b)],
-        [low(a), high(b), high(a)],
-      ]) {
-        for (const { point, tint } of face) {
-          positions.push(...point);
-          colors.push(...tint);
+      /* Un tramo de muro entre dos alturas, con su color abajo y arriba. */
+      const strip = (y0, y1, tint0, tint1) => {
+        const low = (point) => ({ point: [point.x, y0, point.z], tint: tint0 });
+        const high = (point) => ({ point: [point.x, y1, point.z], tint: tint1 });
+        for (const face of [
+          [low(a), low(b), high(b)],
+          [low(a), high(b), high(a)],
+        ]) {
+          for (const { point, tint } of face) {
+            positions.push(...point);
+            colors.push(...tint);
+          }
         }
+      };
+      if (!band) {
+        strip(base, top, wallBase, wall);
+        return;
       }
+      /* Franja de ventanales (`band`: color y desde/hasta, fracción del alto sobre el suelo). */
+      const y1 = maxGround + (top - maxGround) * band.from;
+      const y2 = maxGround + (top - maxGround) * band.to;
+      strip(base, y1, wallBase, wall);
+      strip(y1, y2, band.color, band.color);
+      strip(y2, top, wall, wall);
     });
   }
   const geometry = new BufferGeometry();

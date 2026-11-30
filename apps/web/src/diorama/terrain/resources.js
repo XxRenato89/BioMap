@@ -74,10 +74,13 @@ const QUILACO_CAUSEWAY = [
   [-71.79684, -37.73813],
   [-71.80115, -37.74215],
 ];
+/* Pabellones del Centro de Visitantes (ver su foto): fachada oscura con una franja de
+ * ventanales que refleja el cielo y techo gris claro. */
 const DARK_PAVILION = {
-  roof: [0.2, 0.21, 0.22],
-  wall: [0.08, 0.085, 0.095],
-  base: [0.05, 0.05, 0.06],
+  roof: [0.52, 0.54, 0.53],
+  wall: [0.1, 0.105, 0.115],
+  base: [0.06, 0.06, 0.07],
+  band: { color: [0.36, 0.5, 0.58], from: 0.3, to: 0.8 },
 };
 const near = ([lng, lat], [lng0, lat0], km) =>
   Math.hypot((lng - lng0) * 88, (lat - lat0) * 111) < km;
@@ -523,7 +526,7 @@ export function loadDiorama({ anisotropy, maxTexture = Infinity }) {
     /* El camino de la Central baja por una terraza pareja, no por la ladera dentada. */
     benchRoad(meta, heights, ANGOSTURA.powerhouseRoad);
     /* Terraplén de la Q-61 hacia el puente Quilaco: taludes en vez de muros al fondo. */
-    raiseCauseway(meta, heights, QUILACO_CAUSEWAY, { crest: 330, half: 0.008, slope: 150 });
+    raiseCauseway(meta, heights, QUILACO_CAUSEWAY, { crest: 330, half: 0.008, slope: 500 });
     const landcover = landcoverBuffer
       ? {
           data: new Uint8Array(landcoverBuffer),
