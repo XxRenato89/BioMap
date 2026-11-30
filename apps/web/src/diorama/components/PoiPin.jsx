@@ -52,7 +52,9 @@ export const PoiPin = memo(function PoiPin({
     const stem = group.current;
     if (!stem) return;
     /* El poste mide lo mismo en pantalla. Si el pin quedó dentro de un grupo, no se ve. */
-    stem.visible = button.current?.dataset.hidden !== 'true';
+    /* Tampoco si quedó bajo un panel de la interfaz (data-under, ver PoiMarkers). */
+    stem.visible =
+      button.current?.dataset.hidden !== 'true' && button.current?.dataset.under !== 'true';
     const size = camera.position.distanceTo(stem.position) * STEM_PX * scale;
     stem.scale.setScalar(size);
     base.set(position[0], position[1] + size, position[2]);
@@ -89,7 +91,7 @@ export const PoiPin = memo(function PoiPin({
         <button
           ref={register}
           type="button"
-          className="poi-pin group absolute left-0 top-0 flex items-center -translate-x-[21px] -translate-y-[52px] data-[side=left]:flex-row-reverse data-[side=left]:-translate-x-[calc(100%-21px)] border-0 bg-transparent p-0 cursor-pointer pointer-events-auto select-none transition-[opacity,filter] duration-300 data-[occluded=true]:opacity-40 data-[occluded=true]:grayscale data-[hidden=true]:!opacity-0 data-[hidden=true]:!pointer-events-none aria-disabled:cursor-default data-[count]:cursor-pointer"
+          className="poi-pin group absolute left-0 top-0 flex items-center -translate-x-[21px] -translate-y-[52px] data-[side=left]:flex-row-reverse data-[side=left]:-translate-x-[calc(100%-21px)] border-0 bg-transparent p-0 cursor-pointer pointer-events-auto select-none transition-[opacity,filter] duration-300 data-[occluded=true]:opacity-40 data-[occluded=true]:grayscale data-[hidden=true]:!opacity-0 data-[hidden=true]:!pointer-events-none data-[under=true]:!opacity-0 data-[under=true]:!pointer-events-none aria-disabled:cursor-default data-[count]:cursor-pointer"
           data-selected={selected || undefined}
           data-state={state}
           data-secret={isSecret || undefined}

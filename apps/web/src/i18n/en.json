@@ -84,7 +84,8 @@
     "hello": "Hi! I'm Quibar, your guide. Tap a place on the map and I'll run there with you.",
     "secret": "Oh, I found something mysterious! It's: {{name}}",
     "found": "Secret place found!",
-    "foundBy": "Quibar found it on the way"
+    "foundBy": "Quibar found it on the way",
+    "hint": "Quibar finds it when walking by. Follow him!"
   },
   "loading": {
     "text": "Preparing the Biobío model…"

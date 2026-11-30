@@ -26,7 +26,8 @@ export const useAvatarStore = create((set, get) => ({
   setMode: (mode) => set({ mode }),
 
   /** Avisa un hallazgo sin detener a Quibar: el aviso se va solo. */
-  announceDiscovery: (name) => set({ discovery: { name, at: Date.now() } }),
+  announceDiscovery: (name, { hint = false } = {}) =>
+    set({ discovery: { name, hint, at: Date.now() } }),
   clearDiscovery: () => set({ discovery: null }),
 
   setTargetPoint: (point) =>

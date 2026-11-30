@@ -3,6 +3,7 @@ import { useId, useMemo, useState } from 'react';
 import { useSearchTracking } from '../api/analytics.js';
 import { useTranslation } from 'react-i18next';
 import { getPoiIcon } from '../map/poiIcon.jsx';
+import { useUserStore } from '../store/userStore.js';
 
 /* Sin tildes ni mayúsculas, para que «playa» encuentre «Playa». */
 const ACCENTS = new RegExp('[\u0300-\u036f]', 'g');
@@ -21,7 +22,12 @@ export default function SearchBar({ points, onPick }) {
   const listId = useId();
   const results = useMemo(() => {
     const q = plain(query.trim());
-    return points.filter((feature) => !q || plain(feature.properties.name).includes(q)).slice(0, 6);
+    /* Los secretos sin descubrir no aparecen: el buscador los revelaría. */
+    const { isSecretDiscovered } = useUserStore.getState();
+    return points
+      .filter((f) => !f.properties.secret || isSecretDiscovered(f.properties.id))
+      .filter((feature) => !q || plain(feature.properties.name).includes(q))
+      .slice(0, 6);
   }, [points, query]);
   useSearchTracking(query, results.length);
 

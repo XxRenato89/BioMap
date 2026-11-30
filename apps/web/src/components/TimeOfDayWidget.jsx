@@ -14,6 +14,7 @@ export default function TimeOfDayWidget({ className = '' }) {
 
   return (
     <div
+      data-obstacle
       className={`flex items-center gap-1 rounded-2xl bg-cream p-1 border-2 border-forest/15 shadow-lg ${className}`}
       role="group"
       aria-label="Momento del día"

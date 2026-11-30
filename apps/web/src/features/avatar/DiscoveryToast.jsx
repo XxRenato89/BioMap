@@ -23,7 +23,8 @@ export default function DiscoveryToast() {
     if (!discovery) return undefined;
     let stopVoice;
     try {
-      if (!muted) stopVoice = speakAsQuibar(t('avatar.secret', { name: discovery.name }));
+      if (!muted && !discovery.hint)
+        stopVoice = speakAsQuibar(t('avatar.secret', { name: discovery.name }));
     } catch {
       /* Sin voz en este navegador: el aviso igual se muestra. */
     }
@@ -58,10 +59,15 @@ export default function DiscoveryToast() {
             </motion.span>
             <div className="min-w-0">
               <p className="m-0 text-xs font-bold uppercase tracking-wider text-mint">
-                {t('avatar.found')}
+                {discovery.hint ? t('pin.secret') : t('avatar.found')}
               </p>
-              <p className="m-0 truncate text-lg font-extrabold">{discovery.name}</p>
-              <p className="m-0 text-sm text-white/80">{t('avatar.foundBy')}</p>
+              {/* Pista (al tocar un «?»): el nombre sigue oculto hasta descubrirlo. */}
+              {!discovery.hint && (
+                <p className="m-0 truncate text-lg font-extrabold">{discovery.name}</p>
+              )}
+              <p className="m-0 text-sm text-white/80">
+                {discovery.hint ? t('avatar.hint') : t('avatar.foundBy')}
+              </p>
             </div>
           </div>
           {/* Cuánto le queda al aviso antes de irse solo. */}

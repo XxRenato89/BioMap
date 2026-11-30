@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Quaternion, Vector3 } from 'three';
 import { publishAnchors } from '../../store/anchorStore.js';
 import { useClearingStore } from '../../store/clearingStore.js';
+import { useAvatarStore } from '../../store/avatarStore.js';
 import { useUserStore } from '../../store/userStore.js';
 import { useDiorama } from './DioramaScene.jsx';
 import { PoiModel } from './PoiModel.jsx';
@@ -302,6 +303,12 @@ export function PoiMarkers({
       onOpenCluster(byId.get(String(id)), { center, factor });
       return;
     }
+    /* Lugar secreto sin descubrir: no se abre su ficha (se revelaría); solo una pista. */
+    const tapped = points.features.find((feature) => feature.properties.id === id);
+    if (tapped?.properties?.secret && !useUserStore.getState().isSecretDiscovered(id)) {
+      useAvatarStore.getState().announceDiscovery(null, { hint: true });
+      return;
+    }
     /* Parada del recorrido aún bloqueada: no se abre. */
     if (getPoiState(id) === 'bloqueado') return;
     onSelectPoint(id, { x: native.clientX, y: native.clientY });
@@ -421,6 +428,28 @@ export function PoiMarkers({
        */
       const groups = clusterPins(items, CLUSTER_PX * pinScale);
       const itemById = new Map(items.map((item) => [String(item.id), item]));
+      /*
+       * Paneles de la interfaz (data-obstacle: buscador, barra de hora, dock...): un pin
+       * que queda debajo no se puede tocar ni leer, así que se oculta en vez de asomar.
+       */
+      const panels = [...document.querySelectorAll('[data-obstacle]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          x: r.left - (size.left ?? 0),
+          y: r.top - (size.top ?? 0),
+          width: r.width,
+          height: r.height,
+        };
+      });
+      const underPanel = (item) =>
+        Boolean(item) &&
+        panels.some(
+          (p) =>
+            item.dot.x < p.x + p.width &&
+            item.dot.x + item.dot.width > p.x &&
+            item.dot.y < p.y + p.height &&
+            item.dot.y + item.dot.height > p.y,
+        );
       lastGroups.current = new Map(
         [...groups].map(([leader, ids]) => [
           String(leader),
@@ -460,6 +489,8 @@ export function PoiMarkers({
           );
         }
         if (element.dataset.compact !== compact) element.dataset.compact = compact;
+        const under = String(underPanel(itemById.get(String(id))));
+        if (element.dataset.under !== under) element.dataset.under = under;
         /* Abanico: el pin se corre en pantalla (zoom del teléfono ya escala el estilo). */
         const spread = fan.current?.offsets.get(String(id));
         const left = spread ? `${spread.dx / pinScale}px` : '';

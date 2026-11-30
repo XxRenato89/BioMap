@@ -79,7 +79,8 @@
     "hello": "¡Hola! Soy Quibar, tu guía. Toca un lugar del mapa y te llevo corriendo.",
     "secret": "¡Oh, encontré algo misterioso! Es: {{name}}",
     "found": "¡Lugar secreto encontrado!",
-    "foundBy": "Quibar lo encontró al pasar"
+    "foundBy": "Quibar lo encontró al pasar",
+    "hint": "Quibar lo descubre cuando pasa cerca. ¡Síguelo!"
   },
   "loading": {
     "text": "Preparando la maqueta del Biobío…"
