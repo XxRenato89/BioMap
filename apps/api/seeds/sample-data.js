@@ -187,6 +187,14 @@ export const SAMPLE_POINTS = [
     lng: -71.767142,
     lat: -37.702461,
   },
+  {
+    layerSlug: 'tourism',
+    name: 'Cervecería Huequecura',
+    description:
+      'Cervecería artesanal ubicada en Ruta Q-685, Parcela 15, Fundo Lo Nieve, junto al río Huequecura.',
+    lng: -71.741954,
+    lat: -37.681863,
+  },
 ];
 
 /*

@@ -1,0 +1,21 @@
+{
+  "type": "Feature",
+  "id": 20,
+  "geometry": {
+    "type": "Point",
+    "coordinates": [
+      -71.741954,
+      -37.681863
+    ]
+  },
+  "properties": {
+    "id": 20,
+    "name": "Cervecería Huequecura",
+    "layerId": 3,
+    "layerSlug": "tourism",
+    "tourStop": null,
+    "secret": false,
+    "description": "Cervecería artesanal ubicada en Ruta Q-685, Parcela 15, Fundo Lo Nieve, junto al río Huequecura.",
+    "images": []
+  }
+}
