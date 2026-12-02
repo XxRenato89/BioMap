@@ -59,7 +59,7 @@ caminos reales para presentarle su ficha: historia, fotos y vista 360°.
 
 ```bash
 npm install
-cp .env.example .env
+copy .env.example .env
 npm run media:fetch          # fotos de ejemplo (Wikimedia Commons, CC BY-SA) en media/
 ```
 
