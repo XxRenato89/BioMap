@@ -1,5 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Quaternion, Vector3 } from 'three';
 import { publishAnchors } from '../../store/anchorStore.js';
 import { useClearingStore } from '../../store/clearingStore.js';
@@ -15,6 +16,7 @@ import {
   modelRadius,
   modelScale,
 } from '../models/index.js';
+import { isFootbridge } from '../terrain/roads.js';
 import { cliffEdge, placeModels, riverCrossing, shoreSpot } from '../utils/placement.js';
 import { RESERVOIR, within } from '../utils/reservoir.js';
 import { isOccluded } from '../utils/occlusion.js';
@@ -30,7 +32,7 @@ import { waterTest } from '../utils/pathfinder.js';
 /* Modelos que van al borde del barranco más cercano, mirando al agua. */
 const EDGE_KINDS = new Set(['forestTrail', 'meshDeck']);
 /* Modelos que van en la orilla, con la playa tocando el agua. */
-const SHORE_KINDS = new Set(['camping']);
+const SHORE_KINDS = new Set(['camping', 'beach']);
 /* Separación mínima entre dos miradores al borde (km). */
 const EDGE_SPACING_KM = 0.04;
 
@@ -78,6 +80,8 @@ const projected = new Vector3();
  * @param {number[]} [props.selectedIds]
  * @param {string} props.viewId
  * @param {(id: number, screen: { x: number, y: number }) => void} props.onSelectPoint
+ * @param {(feature: object) => void} [props.onOpenCluster] Toque en un grupo de pines: acerca la vista.
+ * @param {number} [props.pinScale] Tamaño de los pines (1 en el kiosco; menos en el teléfono).
  */
 export function PoiMarkers({
   points,
@@ -86,8 +90,11 @@ export function PoiMarkers({
   selectedIds = [],
   viewId,
   onSelectPoint,
+  onOpenCluster,
+  pinScale = 1,
 }) {
-  const { projection, heightAt, surfaceAt, dams, waterPolygons } = useDiorama();
+  const { t } = useTranslation();
+  const { projection, heightAt, surfaceAt, dams, waterPolygons, roadsData } = useDiorama();
   const inWater = useMemo(() => waterTest(waterPolygons ?? []), [waterPolygons]);
   const getPoiState = useUserStore((state) => state.getPoiState);
   /* Suscripciones para redibujar los candados al avanzar el recorrido. */
@@ -101,10 +108,13 @@ export function PoiMarkers({
 
   /* Modelo de cada punto: las presas ya están levantadas a escala real desde OpenStreetMap. */
   const kindOf = (feature) => {
-    if (TERRAIN_ONLY.test(feature.properties.name)) return null;
+    const explicit = feature.properties.modelKind;
+    /* Sin modelo elegido en sus datos, estos lugares ya están dibujados en el relieve. */
+    if (!explicit && TERRAIN_ONLY.test(feature.properties.name)) return null;
     const kind = modelKindFor(
       feature.properties.name,
       layerById.get(feature.properties.layerId)?.slug,
+      explicit,
     );
     return kind === 'dam' && dams.length > 0 ? null : kind;
   };
@@ -132,12 +142,22 @@ export function PoiMarkers({
       taken.push({ x: spot.x, z: spot.z, r: item.radius * spot.scale });
     }
     /*
-     * Puente colgante: tendido de orilla a orilla en el cruce más angosto del
-     * río junto a su punto, con el largo justo y el tablero a la altura de la
-     * orilla más baja.
+     * Puente colgante: tendido de orilla a orilla sobre el eje de la pasarela
+     * real de OpenStreetMap (a menos de 150 m de su punto), o en el cruce más
+     * angosto del río si no hay una, con el largo justo y el tablero a la
+     * altura de la orilla más baja.
      */
+    const walkways = (roadsData ?? []).filter(isFootbridge).map((road) => {
+      const a = projection.toWorld(road.line[0]);
+      const b = projection.toWorld(road.line.at(-1));
+      return { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, angle: Math.atan2(b.z - a.z, b.x - a.x) };
+    });
     for (const item of items.filter((i) => i.kind === 'bridge')) {
-      const crossing = riverCrossing(item.x, item.z, ground.isWater);
+      const walkway = walkways.find((w) => Math.hypot(w.x - item.x, w.z - item.z) < 0.15);
+      const crossing =
+        (walkway &&
+          riverCrossing(walkway.x, walkway.z, ground.isWater, { angle: walkway.angle })) ||
+        riverCrossing(item.x, item.z, ground.isWater);
       if (!crossing) continue;
       const { a, b } = crossing;
       const [dx, dz] = [b.x - a.x, b.z - a.z];
@@ -186,9 +206,12 @@ export function PoiMarkers({
       );
       if (edge) spots.set(feature.properties.id, { ...edge, scale: 1, edge: true });
     }
+    /* Rumbo de cada modelo, calculado una vez (son decenas de pruebas de polígono por modelo). */
+    for (const spot of spots.values())
+      spot.angle ??= facingWater(spot.x, spot.z, inWater, projection);
     return spots;
     // kindOf solo depende de layerById y dams.
-  }, [points, layerById, dams, projection, heightAt, inWater]);
+  }, [points, layerById, dams, projection, heightAt, inWater, roadsData]);
   /* El bosque se despeja donde va cada modelo (con un poco de holgura). */
   useEffect(() => {
     const kinds = new Map(points.features.map((f) => [f.properties.id, kindOf(f)]));
@@ -201,6 +224,31 @@ export function PoiMarkers({
     // kindOf solo depende de layerById y dams, ya incluidos en spots.
   }, [spots, points]);
   const registry = useRef(new Map()).current;
+  /*
+   * Un manejador por lugar que no cambia entre dibujos (así pines y modelos no
+   * se redibujan sin motivo); lo que hace se lee al momento del toque.
+   */
+  const onTap = useRef(null);
+  onTap.current = (id, event) => {
+    const native = event.nativeEvent;
+    const fromScene = Boolean(event.intersections);
+    if (fromScene && native.target.closest?.('[data-view]')?.dataset.view !== viewId) return;
+    event.stopPropagation();
+    /* Pin que agrupa varios lugares: acerca la vista para que se separen. */
+    const grouped = !fromScene && event.currentTarget?.dataset?.count;
+    if (grouped && onOpenCluster) {
+      onOpenCluster(points.features.find((feature) => feature.properties.id === id));
+      return;
+    }
+    /* Parada del recorrido aún bloqueada: no se abre. */
+    if (getPoiState(id) === 'bloqueado') return;
+    onSelectPoint(id, { x: native.clientX, y: native.clientY });
+  };
+  const handlers = useRef(new Map()).current;
+  const handlerFor = (id) => {
+    if (!handlers.has(id)) handlers.set(id, (event) => onTap.current(id, event));
+    return handlers.get(id);
+  };
   const lastUpdate = useRef(-Infinity);
   const lastView = useRef({
     position: new Vector3(Infinity, 0, 0),
@@ -255,7 +303,12 @@ export function PoiMarkers({
           if (element.dataset.occluded !== String(occluded))
             element.dataset.occluded = String(occluded);
 
-          const labelWidth = entry.name.length * CHAR_WIDTH + LABEL_PADDING;
+          /* Ancho real de la placa (medido cuando se ve); si está oculta, estimado por letras. */
+          const measured = entry.label?.getBoundingClientRect().width;
+          if (measured > 0) entry.labelWidth = measured;
+          const labelWidth =
+            entry.labelWidth ?? (entry.name.length * CHAR_WIDTH + LABEL_PADDING) * pinScale;
+          const dot = DOT * pinScale;
           /* Mandan el elegido y las paradas del recorrido; después, el orden de llegada. */
           const tourRank = tour.includes(Number(id)) ? 1_000 : 0;
           items.push({
@@ -264,12 +317,11 @@ export function PoiMarkers({
             y,
             solo: entry.selected,
             rank: entry.selected ? 1_000_000 : tourRank - order,
-            rect: {
-              x: x - DOT / 2,
-              y: y - STEM - DOT,
-              width: DOT + LABEL_GAP + labelWidth,
-              height: DOT,
-            },
+            /* Solo la placa del nombre: el círculo va aparte, como obstáculo para los demás. */
+            rect: { x: x + dot / 2 + LABEL_GAP, y: y - STEM - dot, width: labelWidth, height: dot },
+            /* Si a la derecha no cabe, la placa va a la izquierda del pin. */
+            alt: { x: x - dot / 2 - labelWidth, y: y - STEM - dot, width: labelWidth, height: dot },
+            dot: { x: x - dot / 2, y: y - STEM - dot, width: dot, height: dot },
           });
         }
       }
@@ -280,11 +332,16 @@ export function PoiMarkers({
        * Los pines que se pisan en pantalla se juntan en uno solo con el número
        * de lugares (se ve limpio); al acercarse se separan solos.
        */
-      const groups = clusterPins(items, CLUSTER_PX);
+      const groups = clusterPins(items, CLUSTER_PX * pinScale);
       const leaderOf = new Map();
       for (const [leader, ids] of groups) for (const member of ids) leaderOf.set(member, leader);
+      /* Una placa no tapa el círculo de otro pin ni se corta en el borde de la pantalla. */
       const withLabel = declutter(
         items.filter(({ id }) => groups.get(id)?.length === 1),
+        {
+          obstacles: items.filter(({ id }) => groups.has(id)).map((item) => item.dot),
+          width: size.width,
+        },
       );
       for (const [id, entry] of registry) {
         const { element } = entry;
@@ -303,10 +360,14 @@ export function PoiMarkers({
           element.dataset.label ??= element.getAttribute('aria-label') ?? '';
           element.setAttribute(
             'aria-label',
-            count ? `${element.dataset.label} y ${count - 1} lugares más` : element.dataset.label,
+            count
+              ? t('pin.more', { name: element.dataset.label, count: count - 1 })
+              : element.dataset.label,
           );
         }
         if (element.dataset.compact !== compact) element.dataset.compact = compact;
+        const side = withLabel.get(id) === 'alt' ? 'left' : 'right';
+        if (element.dataset.side !== side) element.dataset.side = side;
       }
     }
 
@@ -329,15 +390,7 @@ export function PoiMarkers({
       const kind = kindOf(feature);
       const spot = spots.get(id);
 
-      const onSelect = (event) => {
-        const native = event.nativeEvent;
-        const fromScene = Boolean(event.intersections);
-        if (fromScene && native.target.closest?.('[data-view]')?.dataset.view !== viewId) return;
-        event.stopPropagation();
-        /* Parada del recorrido aún bloqueada: no se abre. */
-        if (getPoiState(id) === 'bloqueado') return;
-        onSelectPoint(id, { x: native.clientX, y: native.clientY });
-      };
+      const onSelect = handlerFor(id);
 
       const isSecret =
         Boolean(feature.properties?.secret) && !useUserStore.getState().isSecretDiscovered(id);
@@ -349,7 +402,7 @@ export function PoiMarkers({
               kind={kind}
               position={[spot.x, spot.y - (spot.edge || spot.span ? 0 : 0.002), spot.z]}
               size={spot.scale}
-              rotationY={spot.angle ?? facingWater(spot.x, spot.z, inWater, projection)}
+              rotationY={spot.angle}
               onSelect={onSelect}
             />
           )}
@@ -358,12 +411,14 @@ export function PoiMarkers({
             layer={layerById.get(layerId)}
             id={id}
             name={feature.properties.name}
+            icon={feature.properties.icon}
             registry={registry}
             selected={selected.has(id)}
             onSelect={onSelect}
             state={getPoiState(id)}
             stop={tour.indexOf(Number(id)) + 1}
             isSecret={isSecret}
+            scale={pinScale}
           />
         </group>
       );
