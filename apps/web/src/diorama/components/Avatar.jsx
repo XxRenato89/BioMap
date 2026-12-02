@@ -49,7 +49,6 @@ export const PAUSES = [
   { anim: 'Clapping', ms: 2600, face: 'camera' },
   { anim: 'Sit', ms: 7000, face: 'keep' },
 ];
-const CLAPPING = PAUSES[2];
 /* Saludo al visitante que lo toca: más largo, para alcanzar a leer el globo. */
 const GREETING = { anim: 'Wave', ms: 5200, face: 'camera' };
 
@@ -532,18 +531,8 @@ export default memo(function Avatar({
         const dist = Math.hypot(currentPos.current.x - poi.x, currentPos.current.z - poi.z);
         if (dist < 0.15) {
           userStore.discoverSecret(poi.id);
-          startSpeaking(i18n.t('avatar.secret', { name: poi.name }));
-          /* No frena el paseo: se detiene a mirar y sigue. */
-          if (mode === 'patrol' && actions?.Clapping) {
-            setMode('patrol');
-            idleWaitUntil.current = now + 3500;
-            lookRef.current = {
-              ...CLAPPING,
-              start: now,
-              end: now + 3500,
-              heading: currentHeading.current,
-            };
-          }
+          /* Solo un aviso que se va solo: Quibar sigue su camino sin detenerse. */
+          useAvatarStore.getState().announceDiscovery(poi.name);
           break;
         }
       }

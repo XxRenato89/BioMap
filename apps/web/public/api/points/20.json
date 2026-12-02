@@ -15,7 +15,9 @@
     "layerSlug": "tourism",
     "tourStop": null,
     "secret": false,
-    "description": "Cervecería artesanal ubicada en Ruta Q-685, Parcela 15, Fundo Lo Nieve, junto al río Huequecura.",
+    "modelKind": "brewery",
+    "icon": "brewery",
+    "description": "Cervecería artesanal en el Fundo Lo Nieve, Ruta Q-685. Elabora con agua de deshielo cordillerano y sabores locales como maqui y miel; su nombre viene del río Huequecura. Desde el verano de 2022 tiene un patio cervecero para probar sus cervezas, con apoyo del Centro de Emprendimiento Colbún. Texto de ejemplo: el contenido está por validar con el Centro de Visitantes.",
     "images": []
   }
 }

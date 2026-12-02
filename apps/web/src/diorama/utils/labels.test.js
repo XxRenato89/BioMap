@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clusterPins, declutter, fanOffsets, visibleKinds } from './labels.js';
+import { clusterPins, declutter, fanOffsets, visibleKinds, clusterZoom } from './labels.js';
 
 const rect = (x, y) => ({ x, y, width: 100, height: 30 });
 
@@ -72,5 +72,32 @@ describe('fanOffsets', () => {
       expect(Math.hypot(a.dx - b.dx, a.dy - b.dy)).toBeGreaterThanOrEqual(60 - 1e-9);
     }
     expect(fanOffsets(1, 60)).toEqual([{ dx: 0, dy: 0 }]);
+  });
+});
+
+describe('clusterZoom', () => {
+  it('zooms just enough for the closest pair to split, within bounds', () => {
+    /* Par a 29 px con radio 58: hay que llegar a 87 px, o sea un tercio del alcance. */
+    expect(
+      clusterZoom(
+        [
+          { x: 0, y: 0 },
+          { x: 29, y: 0 },
+          { x: 80, y: 0 },
+        ],
+        58,
+      ),
+    ).toBeCloseTo(1 / 3);
+    /* Encima uno del otro: lo más cerca permitido. */
+    expect(
+      clusterZoom(
+        [
+          { x: 5, y: 5 },
+          { x: 5, y: 5 },
+        ],
+        58,
+      ),
+    ).toBe(0.08);
+    expect(clusterZoom([{ x: 0, y: 0 }], 58)).toBe(0.6);
   });
 });

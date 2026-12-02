@@ -7,10 +7,11 @@ import EpochPanel from './components/EpochPanel.jsx';
 import InactivityWarning from './components/InactivityWarning.jsx';
 import MobilePanel from './components/MobilePanel.jsx';
 import SearchBar from './components/SearchBar.jsx';
-import SettingsPanel from './components/SettingsPanel.jsx';
 import SkipWalkButton from './components/SkipWalkButton.jsx';
 import StatusPill from './components/StatusPill.jsx';
 import TimeOfDayWidget from './components/TimeOfDayWidget.jsx';
+import { newVisit } from './api/analytics.js';
+import { loadSettings } from './api/client.js';
 import { config } from './config.js';
 import AttractOverlay from './features/attract/AttractOverlay.jsx';
 import { useAttractMode } from './features/attract/useAttractMode.js';
@@ -23,6 +24,7 @@ import DioramaView from './diorama/components/DioramaView.jsx';
 import { PoiMarkers } from './diorama/components/PoiMarkers.jsx';
 import Avatar from './diorama/components/Avatar.jsx';
 import AvatarNarrator from './features/avatar/AvatarNarrator.jsx';
+import DiscoveryToast from './features/avatar/DiscoveryToast.jsx';
 import { useLayersQuery, usePointsQuery } from './hooks/useApi.js';
 import { useDaylight } from './hooks/useDaylight.js';
 import { useInactivity } from './hooks/useInactivity.js';
@@ -56,23 +58,22 @@ export default function App({ mapConfig = config }) {
   const visibleLayerIds = useVisibleLayers(layers);
 
   const selectedPointIds = useViewerStore((state) => state.selectedPointIds);
-  const pitched = useViewerStore((state) => state.pitched);
   const textScale = useViewerStore((state) => state.textScale);
   const contrast = useViewerStore((state) => state.contrast);
   const lang = useViewerStore((state) => state.lang);
   const attract = useViewerStore((state) => state.attract);
-  const contours = useViewerStore((state) => state.contours);
   const drained = useViewerStore((state) => state.drained);
   const passportOpen = useUserStore((state) => state.passportOpen);
   const closePassport = useCallback(() => useUserStore.getState().setPassportOpen(false), []);
   /* Toque en un grupo de pines: la cámara se acerca a él y los pines se separan solos. */
-  const openCluster = useCallback((feature) => {
+  const openCluster = useCallback((feature, fit) => {
     const view = mainRef.current?.view();
     if (!feature || !view) return;
+    /* De un toque: al centro del grupo y lo justo para que sus pines se separen. */
     mainRef.current.flyTo({
       ...view,
-      center: feature.geometry.coordinates,
-      range: view.range * 0.45,
+      center: fit?.center ?? feature.geometry.coordinates,
+      range: view.range * (fit?.factor ?? 0.45),
     });
   }, []);
   const actions = useViewerStore.getState();
@@ -81,7 +82,7 @@ export default function App({ mapConfig = config }) {
   const mainRef = useRef(null);
   const viewerRef = useRef(null);
   const [attractStop, setAttractStop] = useState(null);
-  /* Panel abierto sobre la barra inferior: 'mobile', 'epoch', 'settings' o ninguno. */
+  /* Panel abierto sobre la barra inferior: 'mobile', 'epoch', 'tour' o ninguno. */
   const [panel, setPanel] = useState(null);
   const togglePanel = useCallback((name) => setPanel((open) => (open === name ? null : name)), []);
   const closePanel = useCallback(() => setPanel(null), []);
@@ -102,6 +103,9 @@ export default function App({ mapConfig = config }) {
     setVisor(null);
     useViewerStore.getState().resetAll();
     useUserStore.getState().resetProgress();
+    /* Otra persona: otra visita en las estadísticas, y la configuración del panel al día. */
+    newVisit();
+    loadSettings(config);
   }, []);
 
   const { phase, secondsLeft, markActive, markClean } = useInactivity({
@@ -146,9 +150,9 @@ export default function App({ mapConfig = config }) {
   const onMap = useMemo(
     () =>
       points.features.filter((feature) =>
-        isInside(feature.geometry.coordinates, mapConfig.maxBounds),
+        isInside(feature.geometry.coordinates, mapConfig.poiBounds),
       ),
-    [points, mapConfig.maxBounds],
+    [points, mapConfig.poiBounds],
   );
   const attractStops = useMemo(
     () =>
@@ -211,11 +215,6 @@ export default function App({ mapConfig = config }) {
     setVisor({ name: feature.properties.name });
   };
   const closeVisor = useCallback(() => setVisor(null), []);
-
-  const togglePitch = () => {
-    actions.setPitched(!pitched);
-    mainRef.current?.setTilted(!pitched);
-  };
 
   const layerById = new Map(layers.map((layer) => [layer.id, layer]));
   const openSheets = selectedPointIds
@@ -312,21 +311,6 @@ export default function App({ mapConfig = config }) {
             }}
           />
         )}
-        {panel === 'settings' && (
-          <SettingsPanel
-            lang={lang}
-            textScale={textScale}
-            contrast={contrast}
-            pitched={pitched}
-            contours={contours}
-            onLang={actions.setLang}
-            onTextScale={actions.setTextScale}
-            onContrast={(on) => on !== contrast && actions.toggleContrast()}
-            onPitch={togglePitch}
-            onContours={actions.toggleContours}
-            onClose={closePanel}
-          />
-        )}
 
         <Dock
           panel={panel}
@@ -347,6 +331,7 @@ export default function App({ mapConfig = config }) {
         allPoints={points.features}
       />
       <AvatarNarrator />
+      <DiscoveryToast />
       <SkipWalkButton />
       <ConfettiCanvas />
       <AnimatePresence>

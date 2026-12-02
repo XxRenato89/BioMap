@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildDamWall, plantationSpecies, plantForest, plantFringe, treeKind } from './index.js';
+import {
+  buildDamWall,
+  plantationSpecies,
+  plantBushes,
+  plantForest,
+  plantFringe,
+  treeKind,
+} from './index.js';
 import { nativeSpecies } from './forest.js';
 import { LANDCOVER } from '../terrain/landcover.js';
 import { createHeightSampler, createProjection } from '../utils/projection.js';
@@ -148,5 +155,59 @@ describe('nativeSpecies', () => {
     const low = count(320);
     expect(low.rauli).toBeUndefined();
     expect(low.peumo).toBeGreaterThan(count(550).peumo);
+  });
+});
+
+describe('plantBushes', () => {
+  it('fills the scrub with diorama-scale bushes and leaves cleared cells empty', () => {
+    const options = { spacing: 0.03, max: 5000 };
+    const scrub = plantBushes(META, HEIGHTS, PROJECTION, cover(LANDCOVER.shrubland), options);
+    expect(scrub.bush.count + scrub.berryBush.count).toBeGreaterThan(50);
+    /* Alto (índice 5 de la matriz, km): unos 3–6 m, muy por debajo de los árboles. */
+    expect(scrub.bush.matrices[5]).toBeLessThan(0.007);
+    const cleared = plantBushes(META, HEIGHTS, PROJECTION, cover(LANDCOVER.shrubland), {
+      ...options,
+      blocked: () => true,
+    });
+    expect(cleared.bush.count + cleared.berryBush.count).toBe(0);
+    const field = plantBushes(META, HEIGHTS, PROJECTION, cover(LANDCOVER.cropland), options);
+    expect(field.bush.count).toBe(0);
+  });
+});
+
+describe('plantForest cap', () => {
+  it('thins the forest evenly when it hits the cap (the last rows are not left bare)', () => {
+    const area = { center: [0, 0], radius: 0.6, spacing: 0.03, max: 200 };
+    const forest = plantForest(META, HEIGHTS, PROJECTION, cover(LANDCOVER.tree), area);
+    const zs = [];
+    for (const set of Object.values(forest))
+      for (let k = 0; k < set.count; k += 1) zs.push(set.matrices[k * 16 + 14]);
+    expect(zs.length).toBeGreaterThan(100);
+    /* Hay árboles tanto en la mitad norte como en la sur del círculo. */
+    expect(zs.filter((z) => z < -0.2).length).toBeGreaterThan(20);
+    expect(zs.filter((z) => z > 0.2).length).toBeGreaterThan(20);
+  });
+});
+
+describe('buildBuildings band', () => {
+  it('splits the walls into base, window band and top when the palette has a band', async () => {
+    const { buildBuildings } = await import('./buildings.js');
+    const ring = [
+      [0, 0],
+      [0.001, 0],
+      [0.001, 0.001],
+      [0, 0.001],
+      [0, 0],
+    ];
+    const projection = { toWorld: ([x, z]) => ({ x, z }) };
+    const plain = buildBuildings([{ ring, height: 6 }], () => 0, projection);
+    const banded = buildBuildings(
+      [{ ring, height: 6, palette: { band: { color: [0, 0, 1], from: 0.3, to: 0.8 } } }],
+      () => 0,
+      projection,
+    );
+    /* Techo (2 triángulos) + 4 muros: 1 tramo cada uno sin franja, 3 con franja. */
+    expect(plain.getAttribute('position').count).toBe(6 + 4 * 6);
+    expect(banded.getAttribute('position').count).toBe(6 + 4 * 18);
   });
 });

@@ -1,5 +1,5 @@
 const ACTIONS = new Set(['create', 'update', 'delete', 'restore']);
-const ENTITIES = new Set(['point', 'image', 'layer']);
+const ENTITIES = new Set(['point', 'image', 'layer', 'settings']);
 
 /**
  * Registra una acción del panel de administración en audit_log.

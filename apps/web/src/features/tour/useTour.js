@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react';
-import { recordEvent } from '../../api/client.js';
+import { track } from '../../api/analytics.js';
 import { triggerConfetti } from '../../components/ConfettiCanvas.jsx';
 import { useAvatarStore } from '../../store/avatarStore.js';
 import { useUserStore } from '../../store/userStore.js';
@@ -56,12 +56,12 @@ export function useTour({ points, camera, sheetShift = SHEET_SHIFT }) {
       const isNewVisit = !user.visitedPoints.includes(id);
       user.visitPoint(id);
       /* Celebración en cada lugar nuevo, y una mayor al completar el recorrido. */
-      recordEvent({ type: 'point_open', pointId: id });
+      track('point_open', null, id);
       if (isNewVisit) {
         const completed = useUserStore.getState().tourCompleted();
         triggerConfetti({ grandFinale: completed });
         if (completed) {
-          recordEvent({ type: 'tour_complete' });
+          track('tour_complete');
           /* Tras el confeti, el pasaporte con todos sus sellos. */
           setTimeout(() => useUserStore.getState().setPassportOpen(true), 1800);
         }

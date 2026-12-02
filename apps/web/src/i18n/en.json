@@ -82,7 +82,10 @@
   "avatar": {
     "arrived": "We made it to {{name}}! Here is its story, its photos and what makes it special.",
     "hello": "Hi! I'm Quibar, your guide. Tap a place on the map and I'll run there with you.",
-    "secret": "Oh, I found something mysterious! It's: {{name}}"
+    "secret": "Oh, I found something mysterious! It's: {{name}}",
+    "found": "Secret place found!",
+    "foundBy": "Quibar found it on the way",
+    "hint": "Quibar finds it when walking by. Follow him!"
   },
   "loading": {
     "text": "Preparing the Biobío model…"
@@ -138,7 +141,13 @@
   "m": {
     "place": "Place",
     "next": "Next: {{name}}",
-    "tourDone": "Tour complete!"
+    "tourDone": "Tour complete!",
+    "all": "All",
+    "layers": "Show places by layer",
+    "count": "{{name}}, {{count}} places",
+    "passport": "{{name}}, {{done}} of {{total}}",
+    "directions": "Directions (Google Maps)",
+    "newWindow": " (opens in a new window)"
   },
   "curiosity": {
     "title": "Did you know…?",

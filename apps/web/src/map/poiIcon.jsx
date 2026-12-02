@@ -1,4 +1,5 @@
 import {
+  Beer,
   Binoculars,
   Bridge,
   Footprints,
@@ -19,6 +20,7 @@ import {
  * y su rótulo corto, para que el pin diga qué es el lugar sin leer la ficha.
  */
 const KINDS = [
+  [/cervecer[ií]a|brewery/i, Beer, 'brewery'],
   [/puente/i, Bridge, 'bridge'],
   [/playa|balneario/i, Umbrella, 'beach'],
   [/camping|acampar/i, Tent, 'camping'],

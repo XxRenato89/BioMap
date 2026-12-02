@@ -3,19 +3,21 @@ import { adminApi } from './api.js';
 import AuditView from './AuditView.jsx';
 import LayersView from './LayersView.jsx';
 import PointsView from './PointsView.jsx';
+import SettingsView from './SettingsView.jsx';
 import StatsView from './StatsView.jsx';
 import { Button, Field, Notice, inputClass } from './ui.jsx';
 
 const TABS = [
   ['points', 'Lugares'],
   ['layers', 'Capas'],
-  ['stats', 'Estadísticas'],
+  ['stats', 'Métricas'],
+  ['settings', 'Configuración'],
   ['audit', 'Historial'],
 ];
 
 /**
  * Panel de administración de BioMap (/admin): un único administrador edita
- * los lugares, sus fotos y las capas, y descarga las estadísticas de visitas.
+ * los lugares, sus fotos y las capas, ve las métricas de uso y ajusta el visor.
  */
 export default function AdminApp() {
   /* undefined: cargando; null: sin sesión. */
@@ -56,22 +58,30 @@ export default function AdminApp() {
       />
     );
   } else {
-    const View = { points: PointsView, layers: LayersView, stats: StatsView, audit: AuditView }[
-      tab
-    ];
+    const View = {
+      points: PointsView,
+      layers: LayersView,
+      stats: StatsView,
+      settings: SettingsView,
+      audit: AuditView,
+    }[tab];
     content = (
       <>
-        <header className="flex flex-wrap items-center gap-4 border-b border-forest/10 bg-white px-6 py-3">
-          <h1 className="m-0 font-display text-xl font-extrabold text-forest">
+        {/* En el teléfono: título y acciones arriba, pestañas debajo con desplazamiento lateral. */}
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-forest/10 bg-white px-4 py-3 sm:px-6">
+          <h1 className="order-1 m-0 font-display text-xl font-extrabold text-forest">
             BioMap · Administración
           </h1>
-          <nav className="flex gap-1" aria-label="Secciones">
+          <nav
+            className="order-3 -mx-4 flex w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4 [scrollbar-width:none] lg:order-2 lg:mx-0 lg:w-auto lg:px-0"
+            aria-label="Secciones"
+          >
             {TABS.map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 aria-current={tab === id ? 'page' : undefined}
-                className={`rounded-lg px-4 py-2 font-bold cursor-pointer ${
+                className={`min-h-11 flex-none rounded-lg px-4 py-2 font-bold cursor-pointer ${
                   tab === id ? 'bg-forest text-cream' : 'text-forest hover:bg-forest/10'
                 }`}
                 onClick={() => setTab(id)}
@@ -80,20 +90,21 @@ export default function AdminApp() {
               </button>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm text-muted">
-            <span>
+          <div className="order-2 ml-auto flex items-center gap-1 text-sm text-muted sm:gap-3 lg:order-3">
+            <span className="hidden xl:inline">
               {user.username} · contraseña vigente hasta{' '}
               {new Date(user.passwordExpiresAt).toLocaleDateString('es-CL')}
             </span>
             <Button variant="ghost" onClick={() => setChangingPassword(true)}>
-              Cambiar contraseña
+              <span className="sm:hidden">Contraseña</span>
+              <span className="hidden sm:inline">Cambiar contraseña</span>
             </Button>
             <Button variant="ghost" onClick={logout}>
               Salir
             </Button>
           </div>
         </header>
-        <main className="p-6">
+        <main className="p-4 sm:p-6">
           <View onAuthError={onAuthError} />
         </main>
       </>

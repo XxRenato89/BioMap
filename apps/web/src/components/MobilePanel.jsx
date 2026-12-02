@@ -26,7 +26,8 @@ export default function MobilePanel({ url, wifi, selectedPoint = null, onClose }
     [baseUrl, pointId],
   );
 
-  const qrSvg = useQrSvg(activeUrl);
+  /* ?src=panel: las estadísticas saben que el teléfono entró por este código. */
+  const qrSvg = useQrSvg(pointId ? activeUrl : `${baseUrl}/?src=panel`);
 
   /* Escape lo cierra, y se cierra solo si nadie lo usa. */
   useEffect(() => {

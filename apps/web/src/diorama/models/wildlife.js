@@ -1,4 +1,4 @@
-import { Group, IcosahedronGeometry, SphereGeometry } from 'three';
+import { Group, SphereGeometry } from 'three';
 import { box, cone, cyl, mat, part } from './materials.js';
 
 /*
@@ -49,56 +49,5 @@ export function buildEgret() {
   const bill = cone(0.02, 0.2, 4, mat('egretBill', 0xe7b928), 0, 1.06, 0.38);
   bill.rotation.x = Math.PI / 2;
   g.add(bill);
-  return g;
-}
-
-/**
- * Pudú, el ciervo más pequeño del mundo: pardo rojizo, patas cortas,
- * orejas redondas y cuernos cortos y rectos.
- */
-export function buildPudu() {
-  const g = new Group();
-  const fur = mat('puduFur', 0x7a5232);
-  [
-    [-0.1, -0.2],
-    [0.1, -0.2],
-    [-0.1, 0.2],
-    [0.1, 0.2],
-  ].forEach(([x, z]) => g.add(cyl(0.025, 0.02, 0.24, 4, mat('puduLeg', 0x4a3220), x, 0.12, z)));
-  g.add(body(0.14, 0.13, 0.3, fur, 0, 0.32, 0));
-  g.add(body(0.08, 0.08, 0.11, fur, 0, 0.46, 0.3));
-  g.add(body(0.035, 0.03, 0.04, black(), 0, 0.44, 0.41));
-  [-1, 1].forEach((side) => {
-    g.add(body(0.05, 0.03, 0.02, fur, side * 0.07, 0.55, 0.27));
-    g.add(cone(0.012, 0.07, 3, mat('puduAntler', 0x3a2a1c), side * 0.03, 0.57, 0.3));
-  });
-  return g;
-}
-
-/**
- * Zorro culpeo: pelaje gris rojizo, patas y cabeza rojizas, orejas en punta
- * y cola larga y tupida con la punta oscura.
- */
-export function buildFox() {
-  const g = new Group();
-  const grey = mat('foxGrey', 0x8d7a66);
-  const rust = mat('foxRust', 0xb2643a);
-  [
-    [-0.08, -0.22],
-    [0.08, -0.22],
-    [-0.08, 0.22],
-    [0.08, 0.22],
-  ].forEach(([x, z]) => g.add(cyl(0.025, 0.02, 0.3, 4, rust, x, 0.15, z)));
-  g.add(body(0.12, 0.12, 0.35, grey, 0, 0.38, 0));
-  g.add(body(0.09, 0.08, 0.1, rust, 0, 0.48, 0.36));
-  const snout = cone(0.05, 0.16, 5, rust, 0, 0.45, 0.5);
-  snout.rotation.x = Math.PI / 2;
-  g.add(snout);
-  [-1, 1].forEach((side) => g.add(cone(0.035, 0.1, 4, rust, side * 0.05, 0.6, 0.34)));
-  const tail = part(new IcosahedronGeometry(1, 0), grey, 0, 0.36, -0.52);
-  tail.scale.set(0.08, 0.08, 0.26);
-  tail.rotation.x = -0.4;
-  g.add(tail);
-  g.add(body(0.05, 0.05, 0.06, black(), 0, 0.27, -0.74));
   return g;
 }

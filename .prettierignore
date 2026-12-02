@@ -2,8 +2,6 @@ node_modules
 package-lock.json
 coverage
 dist
-.superpowers
-.agents
 # Datos generados por scripts/build-diorama.mjs
 apps/web/public/diorama
 # Prototipos HTML sueltos

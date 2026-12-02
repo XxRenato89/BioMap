@@ -42,6 +42,21 @@ export function levelForRange(range, levels) {
 }
 
 /**
+ * Límites ampliados `km` hacia cada lado (grados según la latitud media).
+ *
+ * @param {[[number, number], [number, number]]} bounds
+ * @param {number} km
+ */
+export function expandBounds([[west, south], [east, north]], km) {
+  const dLat = km / 111.32;
+  const dLng = km / (111.32 * Math.cos((((south + north) / 2) * Math.PI) / 180));
+  return [
+    [west - dLng, south - dLat],
+    [east + dLng, north + dLat],
+  ];
+}
+
+/**
  * Indica si un punto [lng, lat] está dentro de los límites [[oeste, sur], [este, norte]].
  */
 export function isInside([lng, lat], [[west, south], [east, north]]) {

@@ -1,6 +1,6 @@
 import { Home, Languages, Minus, Plus, Search } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Compass from '../components/Compass.jsx';
 import ConfettiCanvas from '../components/ConfettiCanvas.jsx';
@@ -15,6 +15,7 @@ import DioramaView from '../diorama/components/DioramaView.jsx';
 import { PoiMarkers } from '../diorama/components/PoiMarkers.jsx';
 import { fitView, isInside } from '../diorama/utils/cameraMath.js';
 import AvatarNarrator from '../features/avatar/AvatarNarrator.jsx';
+import DiscoveryToast from '../features/avatar/DiscoveryToast.jsx';
 import { parseStamps } from '../features/passport/postcard.js';
 import { useTour } from '../features/tour/useTour.js';
 import { useLayersQuery, usePointsQuery } from '../hooks/useApi.js';
@@ -23,6 +24,8 @@ import { useVisibleLayers } from '../hooks/useLayers.js';
 import { useUserStore } from '../store/userStore.js';
 import { useViewerStore } from '../store/viewerStore.js';
 import { publishMainView } from '../store/viewsStore.js';
+import LayerChips from './LayerChips.jsx';
+import LoadProgress from './LoadProgress.jsx';
 import PlaceSearch from './PlaceSearch.jsx';
 import PlaceSheet from './PlaceSheet.jsx';
 
@@ -60,6 +63,9 @@ export default function MobileApp() {
   const mainRef = useRef(null);
   const viewerRef = useRef(null);
   const [panel, setPanel] = useState(null);
+  /* Sin pantalla de carga: la interfaz se usa desde el primer instante (ver LoadProgress). */
+  const [ready, setReady] = useState(false);
+  const markReady = useCallback(() => setReady(true), []);
   const passportOpen = useUserStore((state) => state.passportOpen);
   const setPassportOpen = useUserStore((state) => state.setPassportOpen);
   const [postcardOpen, setPostcardOpen] = useState(false);
@@ -90,10 +96,19 @@ export default function MobileApp() {
       points.features.filter(
         (feature) =>
           layerById.has(feature.properties.layerId) &&
-          isInside(feature.geometry.coordinates, config.maxBounds),
+          isInside(feature.geometry.coordinates, config.poiBounds),
       ),
     [points, layerById],
   );
+
+  /* Chips de capas: cuántos lugares tiene cada una y cuál está sola a la vista. */
+  const counts = useMemo(() => {
+    const map = new Map();
+    for (const f of onMap) map.set(f.properties.layerId, (map.get(f.properties.layerId) ?? 0) + 1);
+    return map;
+  }, [onMap]);
+  const activeLayer =
+    layers.length > 1 && visibleLayerIds.size === 1 ? [...visibleLayerIds][0] : null;
 
   /* Inicio: el encuadre justo para ver todos los lugares en esta pantalla. */
   const home = useMemo(
@@ -120,13 +135,14 @@ export default function MobileApp() {
     if (useViewerStore.getState().selectedPointIds.length === 0) mainRef.current?.resetView();
   }, [aspect]);
   /* Toque en un grupo de pines: la cámara se acerca y los pines se separan solos. */
-  const openCluster = (feature) => {
+  const openCluster = (feature, fit) => {
     const view = mainRef.current?.view();
     if (!feature || !view) return;
+    /* De un toque: al centro del grupo y lo justo para que sus pines se separen. */
     mainRef.current.flyTo({
       ...view,
-      center: feature.geometry.coordinates,
-      range: view.range * 0.45,
+      center: fit?.center ?? feature.geometry.coordinates,
+      range: view.range * (fit?.factor ?? 0.45),
     });
   };
   /* Los lugares llegan después de la maqueta: la primera vez, la cámara va al nuevo inicio. */
@@ -174,6 +190,32 @@ export default function MobileApp() {
     return () => clearInterval(timer);
   }, [points, arrive]);
 
+  /* Un chip deja sola su capa y el mapa se acomoda a sus lugares (todos, con «Todo»). */
+  const pickLayer = (id) => {
+    useViewerStore.getState().showOnlyLayer(
+      id,
+      layers.map((layer) => layer.id),
+    );
+    const coords = onMap
+      .filter((f) => id === null || f.properties.layerId === id)
+      .map((f) => f.geometry.coordinates);
+    if (id === null || coords.length < 2) {
+      if (id === null) mainRef.current?.resetView();
+      else if (coords.length === 1)
+        mainRef.current?.flyTo({ ...home, center: coords[0], range: home.range * 0.4 });
+      return;
+    }
+    mainRef.current?.flyTo(
+      fitView(coords, {
+        aspect,
+        fov: FOV,
+        base: PHONE_HOME,
+        headings: HEADINGS,
+        maxRange: config.maxRange,
+      }),
+    );
+  };
+
   const pick = (id) => {
     setPanel(null);
     selectPoint(id);
@@ -194,6 +236,7 @@ export default function MobileApp() {
       className="fixed inset-0 overflow-hidden select-none"
       style={{ background: `linear-gradient(180deg, ${sky[0]}, ${sky[1]} 45%, ${sky[2]})` }}
     >
+      <LoadProgress ready={ready} />
       <DioramaCanvas eventSource={viewerRef} />
       <DioramaView
         ref={mainRef}
@@ -205,6 +248,7 @@ export default function MobileApp() {
         label={t('mapLabel')}
         onView={publishMainView}
         onTiltChange={() => {}}
+        onReady={markReady}
       >
         <Avatar points={points} onArrivedAtPoint={arrive} marker />
         <PoiMarkers
@@ -273,21 +317,20 @@ export default function MobileApp() {
               {tour.length > 0 && (
                 <button
                   type="button"
-                  className="flex h-14 min-w-0 flex-1 items-center gap-2 rounded-[22px] border-0 bg-forest px-4 text-left text-white"
+                  className="flex h-14 min-w-0 flex-1 flex-col justify-center rounded-[22px] border-0 bg-forest px-4 text-left text-white transition-transform duration-150 active:scale-[0.98]"
                   onClick={() => (pending ? pick(pending.properties.id) : setPassportOpen(true))}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-bold uppercase tracking-wide opacity-85">
-                      {t('passport.name')} ·{' '}
-                      <span className="tabular-nums">
-                        {done}/{tour.length}
-                      </span>
+                  {/* Arriba la cuenta y los sellos chicos; abajo el lugar que sigue, a lo ancho
+                      (antes los sellos le quitaban la mitad y el nombre quedaba cortado). */}
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm opacity-85 tabular-nums">
+                      {t('m.passport', { name: t('passport.name'), done, total: tour.length })}
                     </span>
-                    <span className="block truncate text-base font-extrabold">
-                      {pending ? t('m.next', { name: pending.properties.name }) : t('m.tourDone')}
-                    </span>
+                    <StampRow size={18} />
                   </span>
-                  <StampRow size={26} />
+                  <span className="block truncate text-base leading-tight font-extrabold">
+                    {pending ? t('m.next', { name: pending.properties.name }) : t('m.tourDone')}
+                  </span>
                 </button>
               )}
               <button
@@ -299,7 +342,17 @@ export default function MobileApp() {
                 <Home size={24} aria-hidden="true" />
               </button>
             </div>
-            <div className="absolute bottom-[calc(max(16px,env(safe-area-inset-bottom))+88px)] right-3 flex flex-col overflow-hidden rounded-2xl bg-cream text-forest shadow-[0_4px_14px_rgba(20,51,77,0.3)]">
+            {layers.length > 1 && (
+              <LayerChips
+                layers={layers}
+                counts={counts}
+                active={activeLayer}
+                onPick={pickLayer}
+                className="absolute inset-x-0 bottom-[calc(max(16px,env(safe-area-inset-bottom))+84px)] motion-safe:animate-[rise-in_420ms_cubic-bezier(0.16,1,0.3,1)_both]"
+              />
+            )}
+            {/* En horizontal (pantalla baja) se corre a la izquierda de la brújula para no taparla. */}
+            <div className="absolute bottom-[calc(max(16px,env(safe-area-inset-bottom))+148px)] right-3 flex flex-col overflow-hidden rounded-2xl bg-cream text-forest shadow-[0_4px_14px_rgba(20,51,77,0.3)] [@media(max-height:520px)]:right-[76px]">
               <button
                 type="button"
                 className={`flex h-12 w-12 items-center justify-center border-0 border-b border-forest/15 text-sm font-extrabold ${drained ? 'bg-forest text-white' : 'bg-transparent'}`}
@@ -353,6 +406,7 @@ export default function MobileApp() {
       )}
 
       <AvatarNarrator />
+      <DiscoveryToast />
       <SkipWalkButton />
       <ConfettiCanvas />
       <AnimatePresence>

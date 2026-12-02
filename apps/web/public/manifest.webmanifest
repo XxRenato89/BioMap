@@ -1,0 +1,13 @@
+{
+  "name": "BioMap – Mapa Vivo del Bío Bío",
+  "short_name": "BioMap",
+  "description": "Mapa vivo e interactivo del territorio de Angostura.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#14334d",
+  "theme_color": "#14334d",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

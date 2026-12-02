@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchLayers, fetchPoint, fetchPoints, recordEvent } from './client.js';
+import { fetchLayers, fetchPoint, fetchPoints, loadSettings } from './client.js';
 
 /**
  * fetch falso que responde con el estado y el cuerpo indicados.
@@ -61,12 +61,20 @@ describe('api client', () => {
     expect(points.features.length).toBeGreaterThan(0);
   });
 
-  it('recordEvent posts the visit and never throws without an API', async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true }));
-    await recordEvent({ type: 'point_open', pointId: 4 }, fetchImpl);
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ type: 'point_open', pointId: 4 });
+  it('loadSettings applies the panel settings and keeps the build values without an API', async () => {
+    const target = { idleTimeoutMs: 120_000, publicUrl: '', kioskWifi: 'BioMap' };
+    await loadSettings(
+      target,
+      fakeFetch(200, { idleTimeoutS: 180, publicUrl: 'http://biomap.local' }),
+    );
+    expect(target).toEqual({
+      idleTimeoutMs: 180_000,
+      publicUrl: 'http://biomap.local',
+      kioskWifi: 'BioMap',
+    });
     await expect(
-      recordEvent({ type: 'tour_complete' }, () => Promise.reject(new TypeError())),
+      loadSettings(target, () => Promise.reject(new TypeError())),
     ).resolves.toBeUndefined();
+    expect(target.idleTimeoutMs).toBe(180_000);
   });
 });

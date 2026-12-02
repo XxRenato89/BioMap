@@ -1,4 +1,4 @@
-import { Clock, Home, Minus, MoreHorizontal, Plus, Smartphone } from 'lucide-react';
+import { Clock, Home, Minus, Plus, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUserStore } from '../store/userStore.js';
 import { StampRow } from './Passport.jsx';
@@ -10,7 +10,7 @@ const BUTTON =
 /**
  * Barra inferior continua con todos los controles del visor, al alcance de
  * niños y de quien usa silla de ruedas: inicio y BioMap Mobile a la izquierda,
- * época y zoom al centro, avance del recorrido y ajustes a la derecha.
+ * época y zoom al centro, avance del recorrido a la derecha.
  *
  * @param {{ panel: string | null, epochLabel: string, onHome: () => void,
  *   onPanel: (name: string) => void, onZoomIn: () => void, onZoomOut: () => void }} props
@@ -40,10 +40,10 @@ export default function Dock({ panel, epochLabel, onHome, onPanel, onZoomIn, onZ
         >
           <Smartphone size={34} aria-hidden="true" />
           <span>
-            <span className="block text-[length:var(--fs-small)] font-extrabold leading-tight">
+            <span className="block text-[length:var(--fs-body)] font-extrabold leading-tight">
               {t('mobile.name')}
             </span>
-            <span className="block text-[length:calc(var(--fs-small)*0.85)] font-normal opacity-80 leading-tight">
+            <span className="block text-[length:var(--fs-small)] font-normal opacity-85 leading-tight">
               {t('mobile.tagline')}
             </span>
           </span>
@@ -63,8 +63,9 @@ export default function Dock({ panel, epochLabel, onHome, onPanel, onZoomIn, onZ
         </button>
         <span className="mx-1.5 h-9 w-px bg-forest/20" aria-hidden="true" />
         <div className="relative flex items-center p-1 rounded-2xl border-2 border-forest/35 bg-cream/90 shadow-sm gap-1">
-          <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-forest text-cream text-[10px] font-black uppercase tracking-widest shadow-sm pointer-events-none select-none">
-            ZOOM
+          {/* Rótulo legible a 1 m en la pantalla de 55" (antes 10 px en mayúsculas espaciadas). */}
+          <span className="absolute -top-4 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-forest text-cream text-[length:var(--fs-small)] font-extrabold shadow-sm pointer-events-none select-none">
+            Zoom
           </span>
           <button
             type="button"
@@ -91,19 +92,15 @@ export default function Dock({ panel, epochLabel, onHome, onPanel, onZoomIn, onZ
           <button
             type="button"
             className={`${BUTTON} text-left`}
-            role="progressbar"
-            aria-valuenow={done}
-            aria-valuemin={0}
-            aria-valuemax={tour.length}
-            aria-label={t('tour.progress')}
+            /* Un botón no puede ser barra de progreso: el avance lo lee su texto («0 de 4 sellos»). */
             aria-pressed={panel === 'tour'}
             onClick={() => onPanel('tour')}
           >
             <span>
-              <span className="block text-[length:var(--fs-small)] font-extrabold leading-tight">
+              <span className="block text-[length:var(--fs-body)] font-extrabold leading-tight">
                 {t('passport.name')}
               </span>
-              <span className="block text-[length:calc(var(--fs-small)*0.85)] font-normal opacity-80 leading-tight tabular-nums">
+              <span className="block text-[length:var(--fs-small)] font-normal opacity-85 leading-tight tabular-nums">
                 {t('passport.count', { done, total: tour.length })}
               </span>
             </span>
@@ -111,15 +108,6 @@ export default function Dock({ panel, epochLabel, onHome, onPanel, onZoomIn, onZ
             <StampRow />
           </button>
         )}
-        <button
-          type="button"
-          className={BUTTON}
-          aria-pressed={panel === 'settings'}
-          onClick={() => onPanel('settings')}
-        >
-          <MoreHorizontal size={28} aria-hidden="true" />
-          {t('dock.settings')}
-        </button>
       </div>
     </nav>
   );

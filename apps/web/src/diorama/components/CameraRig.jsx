@@ -5,6 +5,8 @@ import { Box3, MathUtils, Vector3 } from 'three';
 import { normalizeHeading } from '../utils/cameraMath.js';
 import { useDiorama } from './DioramaScene.jsx';
 import { useAvatarStore } from '../../store/avatarStore.js';
+import { useRenderStore } from '../utils/quality.js';
+import { POI_MARGIN_KM } from '../../config.js';
 
 const { ACTION } = CameraControlsImpl;
 const TILTED_PITCH = -33;
@@ -114,15 +116,42 @@ export default function CameraRig({
     c.mouseButtons.right = ACTION.NONE;
     c.mouseButtons.middle = ACTION.NONE;
     c.mouseButtons.wheel = ACTION.DOLLY;
+    /* La cámara llega también a los lugares del borde de contexto (1 unidad = 1 km). */
     c.setBoundary(
       new Box3(
-        new Vector3(-projection.width / 2, 0, -projection.depth / 2),
-        new Vector3(projection.width / 2, 2, projection.depth / 2),
+        new Vector3(
+          -projection.width / 2 - POI_MARGIN_KM,
+          0,
+          -projection.depth / 2 - POI_MARGIN_KM,
+        ),
+        new Vector3(projection.width / 2 + POI_MARGIN_KM, 2, projection.depth / 2 + POI_MARGIN_KM),
       ),
     );
     flyTo(startView ?? homeRef.current, false);
     if (startView) setTimeout(() => flyTo(homeRef.current), 60);
     // Solo al montar: después, la cámara la mueve el visitante.
+  }, []);
+
+  /*
+   * Avisa cuándo la cámara se mueve (gesto o vuelo) y cuándo se detiene: con eso
+   * DioramaCanvas baja la densidad de dibujo en movimiento y mide el rendimiento.
+   */
+  useEffect(() => {
+    const c = controls.current;
+    const { setMoving } = useRenderStore.getState();
+    const start = () => setMoving(true);
+    const stop = () => setMoving(false);
+    c.addEventListener('controlstart', start);
+    c.addEventListener('transitionstart', start);
+    c.addEventListener('rest', stop);
+    c.addEventListener('sleep', stop);
+    return () => {
+      c.removeEventListener('controlstart', start);
+      c.removeEventListener('transitionstart', start);
+      c.removeEventListener('rest', stop);
+      c.removeEventListener('sleep', stop);
+      setMoving(false);
+    };
   }, []);
 
   /*

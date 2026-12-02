@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { config } from '../config.js';
 import { adminApi } from './api.js';
+import MapPicker from './MapPicker.jsx';
 import { Button, Field, Notice, inputClass } from './ui.jsx';
 
 const EMPTY = {
@@ -14,7 +14,6 @@ const EMPTY = {
   modelKind: '',
   icon: '',
 };
-const [[WEST, SOUTH], [EAST, NORTH]] = config.maxBounds;
 
 /*
  * Modelos e iconos que el visor sabe dibujar (ver diorama/models/registry.js y
@@ -25,6 +24,7 @@ const MODEL_OPTIONS = [
   ['beach', 'Playa'],
   ['camping', 'Camping con playa y muelle'],
   ['campsite', 'Camping de interior'],
+  ['brewery', 'Cervecería con patio'],
   ['lookout', 'Mirador'],
   ['meshDeck', 'Mirador de malla'],
   ['forestTrail', 'Sendero de bosque con mirador'],
@@ -44,6 +44,7 @@ const MODEL_OPTIONS = [
 const ICON_OPTIONS = [
   ['beach', 'Playa'],
   ['camping', 'Camping'],
+  ['brewery', 'Cervecería'],
   ['lookout', 'Mirador'],
   ['trail', 'Sendero'],
   ['park', 'Parque o bosque'],
@@ -57,12 +58,6 @@ const ICON_OPTIONS = [
   ['ecology', 'Naturaleza'],
   ['tourism', 'Turismo'],
 ];
-
-/** Posición (%) de una coordenada sobre la foto de la maqueta (norte arriba). */
-const toPercent = (lng, lat) => ({
-  left: `${((lng - WEST) / (EAST - WEST)) * 100}%`,
-  top: `${((NORTH - lat) / (NORTH - SOUTH)) * 100}%`,
-});
 
 /**
  * Lugares: mapa de la maqueta (foto satelital) para ubicarlos con un clic,
@@ -118,14 +113,6 @@ export default function PointsView({ onAuthError }) {
       [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value,
     });
 
-  /* Clic en el mapa: esas son las coordenadas del lugar. */
-  const pickOnMap = (event) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const lng = WEST + ((event.clientX - box.left) / box.width) * (EAST - WEST);
-    const lat = NORTH - ((event.clientY - box.top) / box.height) * (NORTH - SOUTH);
-    setForm({ ...form, lng: lng.toFixed(6), lat: lat.toFixed(6) });
-  };
-
   const run = async (work, okText) => {
     setMessage(null);
     try {
@@ -173,57 +160,17 @@ export default function PointsView({ onAuthError }) {
         className="flex flex-col gap-3"
         style={{ width: 'min(100%, calc(75vh * 2048 / 2434))' }}
       >
-        <div className="flex items-center gap-3">
-          <h2 className="m-0 text-lg font-extrabold text-forest">Mapa de la maqueta</h2>
-          <span className="text-sm text-muted">
-            Haz clic en el mapa para ubicar el lugar que estás editando.
-          </span>
-        </div>
-        <div
-          className="relative w-full cursor-crosshair overflow-hidden rounded-xl bg-forest/20"
-          /* Mismas proporciones que la foto (public/diorama/terrain.json: 2048 × 2434). */
-          style={{
-            aspectRatio: '2048 / 2434',
-            width: 'calc(75vh * 2048 / 2434)',
-            maxWidth: '100%',
-          }}
-          onClick={pickOnMap}
-          role="presentation"
-        >
-          <img
-            src="/diorama/surface.webp"
-            alt="Foto satelital de la zona de Angostura"
-            className="absolute inset-0 h-full w-full select-none"
-            draggable={false}
-          />
-          {visible.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              title={p.name}
-              aria-label={`Editar ${p.name}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                select(p);
-              }}
-              className={`absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white cursor-pointer ${
-                p.deletedAt
-                  ? 'bg-gray-400'
-                  : p.id === selectedId
-                    ? 'bg-amber-400 scale-150'
-                    : 'bg-forest-light'
-              }`}
-              style={toPercent(p.lng, p.lat)}
-            />
-          ))}
-          {form.lng && form.lat && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-amber-400"
-              style={toPercent(Number(form.lng), Number(form.lat))}
-            />
-          )}
-        </div>
+        <h2 className="m-0 text-lg font-extrabold text-forest">Mapa de la maqueta</h2>
+        <MapPicker
+          points={points}
+          layers={layers}
+          selectedId={selectedId}
+          value={form}
+          onPick={(lng, lat) =>
+            setForm((f) => ({ ...f, lng: lng.toFixed(6), lat: lat.toFixed(6) }))
+          }
+          onSelect={select}
+        />
 
         <div className="flex items-center justify-between">
           <h2 className="m-0 text-lg font-extrabold text-forest">Lugares ({visible.length})</h2>
@@ -262,9 +209,22 @@ export default function PointsView({ onAuthError }) {
       </section>
 
       <section className="flex flex-col gap-4 self-start rounded-2xl bg-white p-6 shadow-sm lg:sticky lg:top-6">
-        <h2 className="m-0 text-lg font-extrabold text-forest">
-          {selected ? `Editar: ${selected.name}` : 'Nuevo lugar'}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="m-0 text-lg font-extrabold text-forest">
+            {selected ? `Editar: ${selected.name}` : 'Nuevo lugar'}
+          </h2>
+          {/* El panel no carga el motor 3D: la vista 3D se abre aparte, ya en ese lugar. */}
+          {selected && !selected.deletedAt && (
+            <a
+              href={`/?movil&point=${selected.id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-11 items-center gap-2 rounded-full border-2 border-forest px-4 text-sm font-bold text-forest no-underline transition-transform duration-150 hover:bg-cream active:scale-95"
+            >
+              Ver en 3D
+            </a>
+          )}
+        </div>
         {message && <Notice tone={message.tone}>{message.text}</Notice>}
         <form onSubmit={save} className="flex flex-col gap-3">
           <Field label="Nombre">

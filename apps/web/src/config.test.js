@@ -7,7 +7,7 @@ describe('buildConfig', () => {
       initialView: { center: [-71.801, -37.724], range: 5_200, heading: 0, pitch: -33 },
       maxBounds: [
         [-71.855, -37.7672],
-        [-71.75374, -37.672],
+        [-71.725, -37.672],
       ],
       minRange: 150,
       maxRange: 12_000,

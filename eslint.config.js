@@ -10,13 +10,7 @@ import prettier from 'eslint-config-prettier';
  */
 export default [
   {
-    ignores: [
-      '**/node_modules/**',
-      '**/dist/**',
-      '**/coverage/**',
-      '.superpowers/**',
-      'docs/diseno-visor/**',
-    ],
+    ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', 'docs/diseno-visor/**'],
   },
   js.configs.recommended,
   {

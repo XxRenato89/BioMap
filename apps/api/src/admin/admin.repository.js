@@ -287,41 +287,154 @@ export function createAdminRepository(db) {
       return rows[0]?.point_id ?? null;
     },
 
-    async recordVisit({ pointId, type }) {
+    /**
+     * Abre una visita. Un dispositivo nuevo (deviceId null) recibe su id;
+     * uno conocido actualiza su última vez visto.
+     *
+     * @returns {Promise<{ sessionId: string, deviceId: string }>}
+     */
+    async startSession({ deviceId = null, kind, language = null, source }) {
+      const { rows } = await db.query(
+        `WITH d AS (
+           INSERT INTO devices (id, kind) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2)
+           ON CONFLICT (id) DO UPDATE SET last_seen_at = now(), kind = EXCLUDED.kind
+           RETURNING id)
+         INSERT INTO sessions (device_id, source, language) SELECT id, $4, $3 FROM d
+         RETURNING id AS session_id, device_id`,
+        [deviceId, kind, language, source],
+      );
+      return { sessionId: rows[0].session_id, deviceId: rows[0].device_id };
+    },
+
+    /**
+     * Guarda un lote de eventos de una visita y alarga su duración. Un lugar
+     * que no existe o fue eliminado queda como null; una sesión desconocida
+     * no guarda nada.
+     *
+     * @param {string} sessionId
+     * @param {{ type: string, target?: string | null, pointId?: number | null }[]} events
+     */
+    async recordEvents(sessionId, events) {
       await db.query(
-        `INSERT INTO visit_events (point_id, type)
-         SELECT $1, $2
-          WHERE $1::int IS NULL
-             OR EXISTS (SELECT 1 FROM points_of_interest WHERE id = $1 AND deleted_at IS NULL)`,
-        [pointId ?? null, type],
+        `WITH s AS (UPDATE sessions SET last_seen_at = now() WHERE id = $1 RETURNING id)
+         INSERT INTO events (session_id, type, target, point_id)
+         SELECT s.id, e.type, e.target, p.id
+           FROM s
+          CROSS JOIN jsonb_to_recordset($2::jsonb) AS e(type text, target text, "pointId" int)
+           LEFT JOIN points_of_interest p ON p.id = e."pointId" AND p.deleted_at IS NULL`,
+        [sessionId, JSON.stringify(events)],
       );
     },
 
-    /** Visitas por lugar y por día entre `from` (incluido) y `to` (excluido). */
-    async visitStats(from, to) {
-      const [byPoint, byDay] = await Promise.all([
+    /**
+     * Métricas entre `from` (incluido) y `to` (excluido): resumen y embudo de
+     * visitas, lugares, días, origen, idioma, horario y lo más usado.
+     */
+    async stats(from, to) {
+      const range = [from, to];
+      const local = (column) => `${column} AT TIME ZONE 'America/Santiago'`;
+      const [summary, byPoint, byDay, sources, languages, hours, targets] = await Promise.all([
         db.query(
-          `SELECT p.id, p.name, count(v.id)::int AS visits
+          `SELECT count(*)::int AS sessions,
+                  count(DISTINCT s.device_id)::int AS devices,
+                  count(*) FILTER (WHERE d.kind = 'phone')::int AS "phoneSessions",
+                  COALESCE(round(avg(extract(epoch FROM s.last_seen_at - s.started_at))), 0)::int
+                    AS "avgSeconds",
+                  count(*) FILTER (WHERE EXISTS (SELECT 1 FROM events e
+                    WHERE e.session_id = s.id AND e.type = 'point_open'))::int AS "withPoint",
+                  count(*) FILTER (WHERE EXISTS (SELECT 1 FROM events e
+                    WHERE e.session_id = s.id AND e.type = 'tour_complete'))::int AS "withTour"
+             FROM sessions s JOIN devices d ON d.id = s.device_id
+            WHERE s.started_at >= $1 AND s.started_at < $2`,
+          range,
+        ),
+        db.query(
+          `SELECT p.id, p.name, count(e.id)::int AS visits
              FROM points_of_interest p
-             LEFT JOIN visit_events v
-               ON v.point_id = p.id AND v.type = 'point_open'
-              AND v.created_at >= $1 AND v.created_at < $2
+             LEFT JOIN events e
+               ON e.point_id = p.id AND e.type = 'point_open'
+              AND e.created_at >= $1 AND e.created_at < $2
             WHERE p.deleted_at IS NULL
             GROUP BY p.id, p.name
             ORDER BY visits DESC, p.name`,
-          [from, to],
+          range,
         ),
         db.query(
-          `SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'America/Santiago'), 'YYYY-MM-DD') AS day,
-                  count(*) FILTER (WHERE type = 'point_open')::int AS visits,
-                  count(*) FILTER (WHERE type = 'tour_complete')::int AS tours
-             FROM visit_events
-            WHERE created_at >= $1 AND created_at < $2
+          `SELECT to_char(date_trunc('day', ${local('at')}), 'YYYY-MM-DD') AS day,
+                  sum(s)::int AS sessions, sum(v)::int AS visits, sum(t)::int AS tours
+             FROM (SELECT started_at AS at, 1 AS s, 0 AS v, 0 AS t
+                     FROM sessions WHERE started_at >= $1 AND started_at < $2
+                   UNION ALL
+                   SELECT created_at, 0, (type = 'point_open')::int, (type = 'tour_complete')::int
+                     FROM events
+                    WHERE created_at >= $1 AND created_at < $2
+                      AND type IN ('point_open', 'tour_complete')) x
             GROUP BY 1 ORDER BY 1`,
-          [from, to],
+          range,
+        ),
+        db.query(
+          `SELECT source AS key, count(*)::int AS count FROM sessions
+            WHERE started_at >= $1 AND started_at < $2 GROUP BY 1 ORDER BY 2 DESC`,
+          range,
+        ),
+        db.query(
+          `SELECT COALESCE(language, '?') AS key, count(*)::int AS count FROM sessions
+            WHERE started_at >= $1 AND started_at < $2 GROUP BY 1 ORDER BY 2 DESC`,
+          range,
+        ),
+        db.query(
+          `SELECT extract(isodow FROM ${local('started_at')})::int AS dow,
+                  extract(hour FROM ${local('started_at')})::int AS hour,
+                  count(*)::int AS sessions
+             FROM sessions WHERE started_at >= $1 AND started_at < $2 GROUP BY 1, 2`,
+          range,
+        ),
+        db.query(
+          `SELECT type, target AS key, count(*)::int AS count FROM events
+            WHERE created_at >= $1 AND created_at < $2 AND target IS NOT NULL
+              AND type IN ('button', 'search', 'search_empty')
+            GROUP BY 1, 2 ORDER BY 3 DESC, 2`,
+          range,
         ),
       ]);
-      return { byPoint: byPoint.rows, byDay: byDay.rows };
+      /* Los 15 más usados de cada tipo. */
+      const top = {};
+      for (const { type, key, count } of targets.rows) {
+        top[type] ??= [];
+        if (top[type].length < 15) top[type].push({ key, count });
+      }
+      return {
+        summary: summary.rows[0],
+        byPoint: byPoint.rows,
+        byDay: byDay.rows,
+        sources: sources.rows,
+        languages: languages.rows,
+        hours: hours.rows,
+        buttons: top.button ?? [],
+        searches: top.search ?? [],
+        emptySearches: top.search_empty ?? [],
+      };
+    },
+
+    /** Configuración guardada del visor, como objeto { clave: valor }. */
+    async getSettings() {
+      const { rows } = await db.query('SELECT key, value FROM settings');
+      return Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    },
+
+    /** Guarda claves de la configuración; una clave en null vuelve al valor del build. */
+    async saveSettings(changes) {
+      await inTransaction(async (client) => {
+        for (const [key, value] of Object.entries(changes)) {
+          if (value === null) await client.query('DELETE FROM settings WHERE key = $1', [key]);
+          else
+            await client.query(
+              `INSERT INTO settings (key, value) VALUES ($1, $2)
+               ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+              [key, JSON.stringify(value)],
+            );
+        }
+      });
     },
 
     async listAudit(limit = 100) {

@@ -99,12 +99,55 @@ describeWithDb('admin repository (database)', () => {
       { name: 'Central', layerId, lng: -71.8, lat: -37.72 },
       userId,
     );
-    await repo.recordVisit({ type: 'point_open', pointId });
-    await repo.recordVisit({ type: 'point_open', pointId });
-    await repo.recordVisit({ type: 'tour_complete' });
+    const kiosk = await repo.startSession({ kind: 'kiosk', language: 'es', source: 'kiosk' });
+    const phone = await repo.startSession({ kind: 'phone', source: 'qr_panel' });
+    /* El mismo teléfono vuelve: mismo dispositivo, otra visita. */
+    const again = await repo.startSession({
+      deviceId: phone.deviceId,
+      kind: 'phone',
+      language: 'en',
+      source: 'direct',
+    });
+    expect(again.deviceId).toBe(phone.deviceId);
+    await repo.recordEvents(kiosk.sessionId, [
+      { type: 'point_open', pointId },
+      { type: 'point_open', pointId: 999_999 },
+      { type: 'tour_complete' },
+      { type: 'button', target: 'Recorrido' },
+      { type: 'search_empty', target: 'baños' },
+    ]);
+    await repo.recordEvents(phone.sessionId, [
+      { type: 'point_open', pointId },
+      { type: 'button', target: 'Recorrido' },
+    ]);
+    /* Una visita que no existe no guarda nada. */
+    await repo.recordEvents('00000000-0000-4000-8000-000000000000', [
+      { type: 'button', target: 'x' },
+    ]);
+
     const now = Date.now();
-    const stats = await repo.visitStats(new Date(now - 86_400_000), new Date(now + 60_000));
+    const stats = await repo.stats(new Date(now - 86_400_000), new Date(now + 60_000));
+    expect(stats.summary).toMatchObject({
+      sessions: 3,
+      devices: 2,
+      phoneSessions: 2,
+      withPoint: 2,
+      withTour: 1,
+    });
     expect(stats.byPoint).toEqual([{ id: pointId, name: 'Central', visits: 2 }]);
-    expect(stats.byDay.reduce((sum, day) => sum + day.tours, 0)).toBe(1);
+    expect(stats.byDay).toEqual([{ day: expect.any(String), sessions: 3, visits: 3, tours: 1 }]);
+    expect(stats.buttons).toEqual([{ key: 'Recorrido', count: 2 }]);
+    expect(stats.emptySearches).toEqual([{ key: 'baños', count: 1 }]);
+    expect(stats.sources).toHaveLength(3);
+    expect(stats.hours.reduce((sum, h) => sum + h.sessions, 0)).toBe(3);
+  });
+
+  it('saves and resets viewer settings', async () => {
+    await repo.saveSettings({ idleTimeoutS: 180, kioskWifi: 'Angostura' });
+    await repo.saveSettings({ kioskWifi: null, publicUrl: 'http://biomap.local' });
+    expect(await repo.getSettings()).toEqual({
+      idleTimeoutS: 180,
+      publicUrl: 'http://biomap.local',
+    });
   });
 });

@@ -25,6 +25,7 @@ import {
   damLevels,
   plantForest,
   plantFringe,
+  plantBushes,
   plantRocks,
 } from '../builders/index.js';
 import { buildTerrainChunks } from './lod.js';
@@ -39,6 +40,8 @@ import {
 import { SPILLWAY_SHARE } from '../models/angosturaFront.js';
 import { RESERVOIR, reservoirDrain, within } from '../utils/reservoir.js';
 import { buildContextTerrain, contextMaterial, createContextSampler } from './context.js';
+import { FLAT_NORMAL, GROUNDS, paintSites, prepareSites } from './sites.js';
+import { SITES } from '../../data/sites.js';
 import { DAM_HEIGHTS, ROAD_WIDTHS } from '../utils/osm.js';
 import {
   bridgeReservoirCrossings,
@@ -71,10 +74,13 @@ const QUILACO_CAUSEWAY = [
   [-71.79684, -37.73813],
   [-71.80115, -37.74215],
 ];
+/* Pabellones del Centro de Visitantes (ver su foto): fachada oscura con una franja de
+ * ventanales que refleja el cielo y techo gris claro. */
 const DARK_PAVILION = {
-  roof: [0.2, 0.21, 0.22],
-  wall: [0.08, 0.085, 0.095],
-  base: [0.05, 0.05, 0.06],
+  roof: [0.52, 0.54, 0.53],
+  wall: [0.1, 0.105, 0.115],
+  base: [0.06, 0.06, 0.07],
+  band: { color: [0.36, 0.5, 0.58], from: 0.3, to: 0.8 },
 };
 const near = ([lng, lat], [lng0, lat0], km) =>
   Math.hypot((lng - lng0) * 88, (lat - lat0) * 111) < km;
@@ -91,11 +97,43 @@ export function checkTerrainMeta(meta) {
 }
 
 /**
- * Carga una textura asíncronamente con Three.js TextureLoader.
+ * Lado máximo (px) de una textura que mide `width` × `height` para que quepa en
+ * `maxSide`, conservando la proporción. Sin cambio si ya cabe.
+ *
+ * @returns {{ width: number, height: number }}
  */
-function loadTexture(url) {
+export function fitTexture(width, height, maxSide) {
+  const k = Math.min(1, maxSide / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) };
+}
+
+/**
+ * Carga una textura asíncronamente con Three.js TextureLoader. Si la imagen pasa
+ * de `maxSide` (el límite de la GPU o el del nivel, ver quality.js) se achica
+ * una vez aquí: así un teléfono no recibe 4096 × 4868 (lo rechaza o pierde el
+ * contexto WebGL y la maqueta queda sin texturas).
+ */
+function loadTexture(url, maxSide = Infinity) {
   return new Promise((resolve, reject) => {
-    new TextureLoader().load(url, resolve, undefined, reject);
+    new TextureLoader().load(
+      url,
+      (texture) => {
+        const { image } = texture;
+        const size = fitTexture(image.width, image.height, maxSide);
+        if (size.width !== image.width || size.height !== image.height) {
+          const canvas = document.createElement('canvas');
+          canvas.width = size.width;
+          canvas.height = size.height;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(image, 0, 0, size.width, size.height);
+          texture.image = canvas;
+        }
+        resolve(texture);
+      },
+      undefined,
+      reject,
+    );
   });
 }
 
@@ -358,12 +396,9 @@ function terrainLevels(meta, heights, projection) {
  */
 const FRINGE_KM = 1.2;
 
-/*
- * Distancia (km) a la que los árboles terminan de desaparecer (DioramaScene
- * deja de dibujar los mosaicos más allá de TREE_VIEW_KM).
- */
-const TREE_FADE_KM = 35;
 /* Viento y paso de detalle, compartidos por los modelos livianos y detallados. */
+/* Distancia (km) a la que los árboles 3D terminan de achicarse (solo se dibujan cerca). */
+const TREE_FADE_KM = 35;
 const treeWind = { value: 0 };
 const treeLod = { focus: { value: new Vector3() }, radius: { value: 0.0001 } };
 
@@ -388,9 +423,9 @@ function tracked(tasks) {
  * (la general y las ventanas) comparten las mismas geometrías, texturas y
  * materiales: la tarjeta gráfica las guarda una vez aunque se dibujen seis.
  *
- * @param {{ anisotropy: number }} gpu
+ * @param {{ anisotropy: number, maxTexture?: number }} gpu maxTexture: lado máximo de las texturas.
  */
-export function loadDiorama({ anisotropy }) {
+export function loadDiorama({ anisotropy, maxTexture = Infinity }) {
   loading ??= (async () => {
     const meta = await fetch('/diorama/terrain.json').then((response) => response.json());
     checkTerrainMeta(meta);
@@ -408,8 +443,9 @@ export function loadDiorama({ anisotropy }) {
       water,
     ] = await tracked([
       fetch('/diorama/terrain.bin').then((response) => response.arrayBuffer()),
-      loadTexture('/diorama/surface.webp'),
-      loadTexture('/diorama/normal.webp'),
+      loadTexture('/diorama/surface.webp', maxTexture),
+      /* El relieve fino pierde poco a la mitad: la normal va a un nivel menos. */
+      loadTexture('/diorama/normal.webp', maxTexture / 2),
       fetch('/diorama/landcover.bin')
         .then((response) => (response.ok ? response.arrayBuffer() : null))
         .catch(() => null),
@@ -419,7 +455,7 @@ export function loadDiorama({ anisotropy }) {
       meta.context
         ? fetch('/diorama/context.bin').then((response) => response.arrayBuffer())
         : null,
-      meta.context ? loadTexture('/diorama/context.webp') : null,
+      meta.context ? loadTexture('/diorama/context.webp', maxTexture) : null,
       meta.context?.landcover
         ? fetch('/diorama/context-landcover.bin')
             .then((response) => (response.ok ? response.arrayBuffer() : null))
@@ -490,9 +526,27 @@ export function loadDiorama({ anisotropy }) {
     /* El camino de la Central baja por una terraza pareja, no por la ladera dentada. */
     benchRoad(meta, heights, ANGOSTURA.powerhouseRoad);
     /* Terraplén de la Q-61 hacia el puente Quilaco: taludes en vez de muros al fondo. */
-    raiseCauseway(meta, heights, QUILACO_CAUSEWAY, { crest: 330, half: 0.008, slope: 150 });
+    raiseCauseway(meta, heights, QUILACO_CAUSEWAY, { crest: 330, half: 0.008, slope: 500 });
+    const landcover = landcoverBuffer
+      ? {
+          data: new Uint8Array(landcoverBuffer),
+          columns: meta.landcover?.columns ?? 2048,
+          rows: meta.landcover?.rows ?? 1479,
+        }
+      : null;
+    const beach = beachBand(meta, shore);
+    /* Campings, playas y la cervecería en un claro parejo (ver data/sites.js). */
+    const siteCells = prepareSites(meta, heights, shore, SITES, { landcover, beach });
+    paintSites(
+      surfaceTexture,
+      meta,
+      SITES,
+      (site) => (GROUNDS[site.ground] ?? GROUNDS.grass).color,
+    );
+    paintSites(normalTexture, meta, SITES, () => FLAT_NORMAL);
     /* Sin árboles ni rocas al pie de la presa. */
     const clearing = damClearing(meta, ANGOSTURA.line, ANGOSTURA.upstream);
+    for (const cell of siteCells) clearing.add(cell);
     /* El camino de la Central baja por ladera despejada (como en la foto). */
     for (const cell of cellsNear(meta, ANGOSTURA.powerhouseRoad, 0.025)) clearing.add(cell);
     /* Cima del Cerro el Calvario: pradera abierta de ~250 m, como en su foto. */
@@ -509,24 +563,11 @@ export function loadDiorama({ anisotropy }) {
     const detailMap = crisp(new DataTexture(bakeDetail(512), 512, 512, RGBAFormat), anisotropy);
     detailMap.wrapS = detailMap.wrapT = RepeatWrapping;
 
-    const beachMap = new DataTexture(
-      beachBand(meta, shore),
-      meta.columns,
-      meta.rows,
-      RedFormat,
-      UnsignedByteType,
-    );
+    const beachMap = new DataTexture(beach, meta.columns, meta.rows, RedFormat, UnsignedByteType);
     beachMap.magFilter = beachMap.minFilter = LinearFilter;
     beachMap.needsUpdate = true;
 
     await stageDone('water');
-    const landcover = landcoverBuffer
-      ? {
-          data: new Uint8Array(landcoverBuffer),
-          columns: meta.landcover?.columns ?? 2048,
-          rows: meta.landcover?.rows ?? 1479,
-        }
-      : null;
 
     /* Bosque de toda la maqueta, con la densidad del nivel de calidad. */
     const { spacing, max } = TIERS[useRenderStore.getState().tier].forest;
@@ -592,6 +633,20 @@ export function loadDiorama({ anisotropy }) {
       }
     }
 
+    /* Arbustos: matorral y sotobosque, solo visibles de cerca (ver NearForest). */
+    if (forest) {
+      const bushes = plantBushes(meta, heights, projection, landcover, {
+        spacing: spacing * 0.8,
+        max: Math.round(max * 0.6),
+        blocked: (cell) => shore[cell] > 0 || clearing.has(cell),
+      });
+      for (const [kind, { matrices, colors, count }] of Object.entries(bushes))
+        forest[kind] = {
+          matrices: matrices.slice(0, count * 16),
+          colors: colors.slice(0, count * 3),
+          count,
+        };
+    }
     await stageDone('forest');
     const sites = { dams: [], labels: [], roads: [], buildings: [], ...landmarks };
     /* Calzadas sobre el embalse como puentes (el relieve es anterior al agua). */
@@ -617,17 +672,34 @@ export function loadDiorama({ anisotropy }) {
       };
     }
 
+    /*
+     * Suelo en cualquier punto: el relieve detallado dentro de la maqueta y, en el borde
+     * de contexto (hasta POI_MARGIN_KM, ver config.js), el mismo muestreo con que se arma
+     * la malla de contexto, así un lugar de afuera queda apoyado en lo que se ve.
+     */
+    const contextAt =
+      meta.context && contextBuffer
+        ? createContextSampler(meta.context, new Uint16Array(contextBuffer), projection, heightAt)
+        : null;
+    const groundAt = contextAt
+      ? (x, z) =>
+          Math.abs(x) <= projection.width / 2 && Math.abs(z) <= projection.depth / 2
+            ? heightAt(x, z)
+            : contextAt(x, z)
+      : heightAt;
+
     return {
       meta,
       projection,
       heightAt,
+      groundAt,
       heights,
       landcover,
       landmarks: sites,
       roadsData: sites.roads,
       waterPolygons: water,
       /* Lo que se pisa: tablero de puente, espejo de agua o relieve (para mascota, camino y pines). */
-      surfaceAt: surfaceSampler(sites.roads, heightAt, projection, waterTest(water)),
+      surfaceAt: surfaceSampler(sites.roads, groundAt, projection, waterTest(water)),
       /*
        * Angostura no sale de OSM: su frente es el modelo .glb y su muro lateral,
        * un terraplén junto a la ruta (ver AngosturaDam), a la cota real del coronamiento.

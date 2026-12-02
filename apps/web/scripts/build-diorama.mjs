@@ -69,7 +69,7 @@ import { buildTerrain } from './diorama/terrain.mjs';
  * Zona de Angostura: el embalse, la presa y el parque. Debe coincidir con
  * DEFAULT_BOUNDS de src/config.js.
  */
-const BOUNDS = { west: -71.855, south: -37.7672, east: -71.75374, north: -37.672 };
+const BOUNDS = { west: -71.855, south: -37.7672, east: -71.725, north: -37.672 };
 const ZONE = {
   columns: 2048,
   textureColumns: 4096,
@@ -340,7 +340,11 @@ if (landmarksLocal) {
   }
 }
 
-if (landmarks.dams.length === 0) console.warn('  aviso: ninguna presa cae dentro de los límites');
+/*
+ * La presa la dibuja AngosturaDam con su modelo propio (data/damCoordinates.js): un muro
+ * de OSM encima la duplicaría y escondería el modelo de la presa en los pines.
+ */
+landmarks.dams = landmarksLocal?.dams ?? [];
 writeFileSync(path.join(TMP_DIR, 'landmarks.json'), `${JSON.stringify(landmarks)}\n`);
 step(
   `  ${landmarks.dams.length} presas, ${landmarks.labels.length} etiquetas, ` +

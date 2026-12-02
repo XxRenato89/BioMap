@@ -1,6 +1,7 @@
 import staticLayers from '../../public/mock/layers.json';
 import staticPoints from '../../public/mock/points.json';
 import staticDetails from '../../public/mock/points-detail.json';
+import { applySettings } from '../config.js';
 
 /**
  * Pide un recurso JSON a la API. 'cache: no-cache' obliga al navegador a
@@ -62,16 +63,17 @@ export function fetchPoint(id, fetchImpl = fetch) {
 }
 
 /**
- * Registra una visita para las estadísticas del panel (sin datos personales).
- * Nunca falla: sin API (demo estática) simplemente no se cuenta.
+ * Aplica sobre `target` la configuración guardada en el panel (tiempos del
+ * kiosco, URL del QR, Wi‑Fi). Nunca falla ni espera más de 1,5 s: sin API
+ * quedan los valores del build.
  *
- * @param {{ type: 'point_open' | 'tour_complete', pointId?: number }} event
+ * @param {object} target La configuración del visor (config.js).
  */
-export function recordEvent(event, fetchImpl = fetch) {
-  return fetchImpl('/api/events', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(event),
-    keepalive: true,
-  }).catch(() => {});
+export async function loadSettings(target, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl('/api/settings', { signal: AbortSignal.timeout(1_500) });
+    if (response.ok) applySettings(target, await response.json());
+  } catch {
+    /* Sin API: valores del build. */
+  }
 }

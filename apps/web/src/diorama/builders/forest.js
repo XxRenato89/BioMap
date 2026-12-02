@@ -82,6 +82,19 @@ export const TREE_HEIGHT = {
   olivillo: [15, 25],
   pine: [22, 32],
   eucalyptus: [25, 40],
+  /*
+   * Arbustos: a escala de maqueta (unas 3× su tamaño real de 1–2 m, como los modelos
+   * de los lugares); a tamaño real no se distinguirían junto a árboles de 30 m.
+   */
+  bush: [3, 5.5],
+  berryBush: [2.5, 4.5],
+};
+
+/* Probabilidad de un arbusto según la cobertura: matorral tupido, algo en el borde del bosque y el pasto. */
+const BUSH_CHANCE = {
+  [LANDCOVER.shrubland]: 0.6,
+  [LANDCOVER.tree]: 0.1,
+  [LANDCOVER.grassland]: 0.1,
 };
 
 /*
@@ -196,19 +209,35 @@ export function plantForest(
   const i1 = Math.ceil((cx + radius) / spacing);
   const j0 = Math.floor((cz - radius) / spacing);
   const j1 = Math.ceil((cz + radius) / spacing);
+  /* Celda (i, j) → posición, y si la cobertura del suelo pide un árbol ahí. */
+  const candidate = (i, j) => {
+    const x = (i + cellRandom(i, j, 1)) * spacing;
+    const z = (j + cellRandom(i, j, 2)) * spacing;
+    const distance = Math.hypot(x - cx, z - cz);
+    if (distance > radius) return null;
+    const u = x / projection.width + 0.5;
+    const v = z / projection.depth + 0.5;
+    if (u <= 0 || u >= 1 || v <= 0 || v >= 1) return null;
+    const cls =
+      cover.data[Math.floor(v * cover.rows) * cover.columns + Math.floor(u * cover.columns)];
+    if (cellRandom(i, j, 3) >= (COVER_CHANCE[cls] ?? 0)) return null;
+    return { x, z, u, v, distance };
+  };
+  /*
+   * Si caben más que `max`, se ralea parejo en toda la zona (antes se cortaba al llegar
+   * al tope recorriendo por filas, y el sur de la maqueta quedaba sin árboles).
+   */
+  let wanted = 0;
+  for (let j = j0; j <= j1; j += 1)
+    for (let i = i0; i <= i1; i += 1) if (candidate(i, j)) wanted += 1;
+  const keep = Math.min(1, max / Math.max(wanted, 1));
   let planted = 0;
   for (let j = j0; j <= j1 && planted < max; j += 1) {
     for (let i = i0; i <= i1 && planted < max; i += 1) {
-      const x = (i + cellRandom(i, j, 1)) * spacing;
-      const z = (j + cellRandom(i, j, 2)) * spacing;
-      const distance = Math.hypot(x - cx, z - cz);
-      if (distance > radius) continue;
-      const u = x / projection.width + 0.5;
-      const v = z / projection.depth + 0.5;
-      if (u <= 0 || u >= 1 || v <= 0 || v >= 1) continue;
-      const cls =
-        cover.data[Math.floor(v * cover.rows) * cover.columns + Math.floor(u * cover.columns)];
-      if (cellRandom(i, j, 3) >= (COVER_CHANCE[cls] ?? 0)) continue;
+      if (keep < 1 && cellRandom(i, j, 20) >= keep) continue;
+      const spot = candidate(i, j);
+      if (!spot) continue;
+      const { x, z, u, v, distance } = spot;
       const col = Math.min(columns - 2, Math.max(1, Math.round(u * (columns - 1))));
       const row = Math.min(rows - 2, Math.max(1, Math.round(v * (rows - 1))));
       const n = gridNormal(heights, columns, rows, col, row, cellX, cellZ);
@@ -355,4 +384,77 @@ export function plantRocks(meta, heights, projection, cover, { spacing, max, blo
     }
   }
   return rocks;
+}
+
+/**
+ * Arbustos de toda la zona (matorral, sotobosque y algunos en el pasto): una grilla
+ * de `spacing` km con a lo más uno por celda, nunca en pendientes muy fuertes. Solo
+ * se dibujan cerca de la cámara (NearForest), así que pueden ser muchos.
+ *
+ * @param {{ columns: number, rows: number }} meta
+ * @param {Uint16Array} heights
+ * @param {{ width: number, depth: number }} projection
+ * @param {{ data: Uint8Array, columns: number, rows: number }} cover
+ * @param {{ spacing: number, max: number, blocked?: (cell: number) => boolean }} options
+ * @returns {{ bush: TreeSet, berryBush: TreeSet }}
+ */
+export function plantBushes(meta, heights, projection, cover, { spacing, max, blocked }) {
+  const { columns, rows } = meta;
+  const cellX = projection.width / (columns - 1);
+  const cellZ = projection.depth / (rows - 1);
+  const heightAt = createHeightSampler(meta, heights, projection);
+  const slot = () => ({
+    matrices: new Float32Array(max * 16),
+    colors: new Float32Array(max * 3),
+    count: 0,
+  });
+  const kinds = { bush: slot(), berryBush: slot() };
+  const color = new Color();
+  const i0 = Math.floor(-projection.width / 2 / spacing);
+  const j0 = Math.floor(-projection.depth / 2 / spacing);
+  /* Celda (i, j) → posición, si la cobertura pide un arbusto ahí. */
+  const candidate = (i, j) => {
+    const x = (i + cellRandom(i, j, 21)) * spacing;
+    const z = (j + cellRandom(i, j, 22)) * spacing;
+    const u = x / projection.width + 0.5;
+    const v = z / projection.depth + 0.5;
+    if (u <= 0 || u >= 1 || v <= 0 || v >= 1) return null;
+    const cls =
+      cover.data[Math.floor(v * cover.rows) * cover.columns + Math.floor(u * cover.columns)];
+    return cellRandom(i, j, 23) < (BUSH_CHANCE[cls] ?? 0) ? { x, z, u, v } : null;
+  };
+  /* Con más candidatos que `max`, se ralea parejo (no se corta por filas, ver plantForest). */
+  let wanted = 0;
+  for (let j = j0; j <= -j0; j += 1)
+    for (let i = i0; i <= -i0; i += 1) if (candidate(i, j)) wanted += 1;
+  const keep = Math.min(1, max / Math.max(wanted, 1));
+  let planted = 0;
+  for (let j = j0; j <= -j0 && planted < max; j += 1) {
+    for (let i = i0; i <= -i0 && planted < max; i += 1) {
+      if (keep < 1 && cellRandom(i, j, 25) >= keep) continue;
+      const spot = candidate(i, j);
+      if (!spot) continue;
+      const { x, z, u, v } = spot;
+      const col = Math.min(columns - 2, Math.max(1, Math.round(u * (columns - 1))));
+      const row = Math.min(rows - 2, Math.max(1, Math.round(v * (rows - 1))));
+      if (blocked?.(row * columns + col)) continue;
+      const n = gridNormal(heights, columns, rows, col, row, cellX, cellZ);
+      if ((Math.acos(n[1]) * 180) / Math.PI > 38) continue;
+      const kind = cellRandom(i, j, 24) < 0.25 ? 'berryBush' : 'bush';
+      emitTree(
+        kinds[kind],
+        kind,
+        x,
+        heightAt(x, z),
+        z,
+        heights[row * columns + col],
+        i,
+        j,
+        1,
+        color,
+      );
+      planted += 1;
+    }
+  }
+  return kinds;
 }

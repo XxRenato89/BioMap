@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampToBounds,
+  expandBounds,
   fitView,
   isInside,
   levelForRange,
@@ -66,5 +67,20 @@ describe('fitView', () => {
     expect(view.heading).toBe(45);
     expect(view.center[0]).toBeCloseTo(-71.8);
     expect(view.center[1]).toBeCloseTo(-37.724);
+  });
+});
+
+describe('expandBounds', () => {
+  const MAP = [
+    [-71.855, -37.7672],
+    [-71.75374, -37.672],
+  ];
+  it('widens the map 2 km per side: the Cervecería Huequecura (1 km east) fits, 5 km away does not', () => {
+    const wide = expandBounds(MAP, 2);
+    expect(isInside([-71.741954, -37.681863], MAP)).toBe(false);
+    expect(isInside([-71.741954, -37.681863], wide)).toBe(true);
+    expect(isInside([-71.69, -37.68], wide)).toBe(false);
+    /* 2 km de latitud son ~0,018°. */
+    expect(MAP[0][1] - wide[0][1]).toBeCloseTo(0.018, 3);
   });
 });

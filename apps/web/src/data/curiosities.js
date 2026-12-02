@@ -5,7 +5,8 @@
  */
 const CURIOSITIES = [
   {
-    match: /central|hidroel[eé]ctrica/i,
+    /* Solo la central: «Mirador Central» también dice «central» y mostraba sus cifras. */
+    match: /hidroel[eé]ctrica/i,
     es: 'Las máquinas están dentro de un cerro, en una caverna de 59 × 177 × 30 m (alto × largo × ancho).',
     en: 'The machines sit inside a hill, in a cavern 59 × 177 × 30 m (height × length × width).',
     source: 'La Tercera',
@@ -63,7 +64,16 @@ export function curiosityFor(name, lang) {
  */
 const FACTS = [
   {
-    match: /central|hidroel[eé]ctrica/i,
+    match: /cervecer[ií]a huequecura/i,
+    facts: [
+      { value: '~375 m', es: 'de altitud', en: 'above sea level' },
+      { value: '26 km', es: 'desde Santa Bárbara', en: 'from Santa Bárbara' },
+      { value: '2022', es: 'abre su patio cervecero', en: 'beer garden opens' },
+    ],
+  },
+  {
+    /* Solo la central: «Mirador Central» también dice «central» y mostraba sus cifras. */
+    match: /hidroel[eé]ctrica/i,
     facts: [
       { value: '316 MW', es: 'de potencia', en: 'of capacity' },
       { value: '3', es: 'turbinas', en: 'turbines' },

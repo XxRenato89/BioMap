@@ -1,14 +1,17 @@
+import { metersToY } from '../utils/projection.js';
+import { config, POI_MARGIN_KM } from '../../config.js';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Quaternion, Vector3 } from 'three';
 import { publishAnchors } from '../../store/anchorStore.js';
 import { useClearingStore } from '../../store/clearingStore.js';
+import { useAvatarStore } from '../../store/avatarStore.js';
 import { useUserStore } from '../../store/userStore.js';
 import { useDiorama } from './DioramaScene.jsx';
 import { PoiModel } from './PoiModel.jsx';
 import { PoiPin } from './PoiPin.jsx';
-import { clusterPins, declutter } from '../utils/labels.js';
+import { clusterPins, clusterZoom, declutter, fanOffsets } from '../utils/labels.js';
 import {
   BRIDGE_DECK,
   BRIDGE_SPAN,
@@ -64,6 +67,8 @@ const STEM = 0;
 const LABEL_GAP = 0;
 /* Pines a menos de esto (px) en pantalla se juntan en uno con el número de lugares. */
 const CLUSTER_PX = 58;
+/* Bajo este factor de acercamiento (ver clusterZoom) un grupo se abre en abanico. */
+const FAN_BELOW = 0.12;
 const CHAR_WIDTH = 9.5;
 const LABEL_PADDING = 30;
 const projected = new Vector3();
@@ -80,7 +85,8 @@ const projected = new Vector3();
  * @param {number[]} [props.selectedIds]
  * @param {string} props.viewId
  * @param {(id: number, screen: { x: number, y: number }) => void} props.onSelectPoint
- * @param {(feature: object) => void} [props.onOpenCluster] Toque en un grupo de pines: acerca la vista.
+ * @param {(feature: object, fit: { center: [number, number], factor: number }) => void} [props.onOpenCluster]
+ *   Toque en un grupo de pines: acerca la vista a su centro, lo justo para que se separen.
  * @param {number} [props.pinScale] Tamaño de los pines (1 en el kiosco; menos en el teléfono).
  */
 export function PoiMarkers({
@@ -94,7 +100,8 @@ export function PoiMarkers({
   pinScale = 1,
 }) {
   const { t } = useTranslation();
-  const { projection, heightAt, surfaceAt, dams, waterPolygons, roadsData } = useDiorama();
+  const { projection, heightAt, groundAt, surfaceAt, dams, waterPolygons, roadsData } =
+    useDiorama();
   const inWater = useMemo(() => waterTest(waterPolygons ?? []), [waterPolygons]);
   const getPoiState = useUserStore((state) => state.getPoiState);
   /* Suscripciones para redibujar los candados al avanzar el recorrido. */
@@ -103,6 +110,8 @@ export function PoiMarkers({
   useUserStore((state) => state.discoveredSecrets);
   const tour = useUserStore((state) => state.tour);
   const size = useThree((state) => state.size);
+  const invalidate = useThree((state) => state.invalidate);
+  const controls = useThree((state) => state.controls);
   const layerById = useMemo(() => new Map(layers.map((layer) => [layer.id, layer])), [layers]);
   const selected = new Set(selectedIds);
 
@@ -164,7 +173,21 @@ export function PoiMarkers({
       const length = Math.hypot(dx, dz);
       const unit = modelScale('bridge');
       const scale = length / (BRIDGE_SPAN * unit);
-      const bank = Math.min(heightAt(a.x, a.z), heightAt(b.x, b.z));
+      /*
+       * Altura del tablero: la de las orillas un poco tierra adentro (en el borde mismo del
+       * agua el relieve está a nivel del río) y nunca a menos de ~6 m sobre el agua; si no,
+       * el tablero y las rocas quedaban bajo el agua y solo se veían los cables.
+       */
+      const [ux, uz] = [dx / length, dz / length];
+      const reach = length * 0.15;
+      const inland = Math.min(
+        heightAt(a.x - ux * reach, a.z - uz * reach),
+        heightAt(b.x + ux * reach, b.z + uz * reach),
+      );
+      const bank = Math.max(
+        inland,
+        Math.max(heightAt(a.x, a.z), heightAt(b.x, b.z)) + metersToY(6),
+      );
       const spot = {
         x: (a.x + b.x) / 2,
         z: (a.z + b.z) / 2,
@@ -206,12 +229,24 @@ export function PoiMarkers({
       );
       if (edge) spots.set(feature.properties.id, { ...edge, scale: 1, edge: true });
     }
+    /*
+     * Lugares en el borde de contexto (fuera de la maqueta detallada, p. ej. la Cervecería
+     * Huequecura): el modelo va en su coordenada, sobre el suelo de contexto. Allá no hay
+     * otros modelos con que chocar, así que no pasa por el reparto de arriba.
+     */
+    for (const feature of points.features) {
+      const kind = kindOf(feature);
+      if (!kind || spots.has(feature.properties.id)) continue;
+      const { x, z } = projection.toWorld(feature.geometry.coordinates);
+      if (Math.abs(x) <= projection.width / 2 && Math.abs(z) <= projection.depth / 2) continue;
+      spots.set(feature.properties.id, { x, z, y: (groundAt ?? heightAt)(x, z), scale: 1 });
+    }
     /* Rumbo de cada modelo, calculado una vez (son decenas de pruebas de polígono por modelo). */
     for (const spot of spots.values())
       spot.angle ??= facingWater(spot.x, spot.z, inWater, projection);
     return spots;
     // kindOf solo depende de layerById y dams.
-  }, [points, layerById, dams, projection, heightAt, inWater, roadsData]);
+  }, [points, layerById, dams, projection, heightAt, groundAt, inWater, roadsData]);
   /* El bosque se despeja donde va cada modelo (con un poco de holgura). */
   useEffect(() => {
     const kinds = new Map(points.features.map((f) => [f.properties.id, kindOf(f)]));
@@ -237,7 +272,41 @@ export function PoiMarkers({
     /* Pin que agrupa varios lugares: acerca la vista para que se separen. */
     const grouped = !fromScene && event.currentTarget?.dataset?.count;
     if (grouped && onOpenCluster) {
-      onOpenCluster(points.features.find((feature) => feature.properties.id === id));
+      const group = lastGroups.current.get(String(id)) ?? [];
+      const byId = new Map(
+        points.features.map((feature) => [String(feature.properties.id), feature]),
+      );
+      const members = group.map((item) => byId.get(String(item.id))).filter(Boolean);
+      const center = members.length
+        ? [0, 1].map(
+            (k) => members.reduce((sum, f) => sum + f.geometry.coordinates[k], 0) / members.length,
+          )
+        : byId.get(String(id))?.geometry.coordinates;
+      const factor = clusterZoom(group, CLUSTER_PX * pinScale);
+      /*
+       * Lugares casi encima uno del otro (p. ej. Parque Angostura y su sendero, a 3 m):
+       * si separarlos pide acercarse más que el mínimo de la cámara, se abren en abanico
+       * al instante, sin moverla. Se cierra solo cuando la cámara se mueve.
+       */
+      const distance = controls?.distance ?? Infinity;
+      if (factor <= FAN_BELOW || distance * factor < (config.minRange / 1000) * 1.5) {
+        const offsets = fanOffsets(group.length, CLUSTER_PX * pinScale * 1.1);
+        fan.current = {
+          offsets: new Map(group.map((item, k) => [String(item.id), offsets[k]])),
+          /* La anota el próximo cuadro, con la cámara de esta vista. */
+          from: null,
+        };
+        lastUpdate.current = -Infinity;
+        invalidate();
+        return;
+      }
+      onOpenCluster(byId.get(String(id)), { center, factor });
+      return;
+    }
+    /* Lugar secreto sin descubrir: no se abre su ficha (se revelaría); solo una pista. */
+    const tapped = points.features.find((feature) => feature.properties.id === id);
+    if (tapped?.properties?.secret && !useUserStore.getState().isSecretDiscovered(id)) {
+      useAvatarStore.getState().announceDiscovery(null, { hint: true });
       return;
     }
     /* Parada del recorrido aún bloqueada: no se abre. */
@@ -250,6 +319,10 @@ export function PoiMarkers({
     return handlers.get(id);
   };
   const lastUpdate = useRef(-Infinity);
+  /* Último reparto: miembros de cada grupo (por id del líder) con su posición en pantalla. */
+  const lastGroups = useRef(new Map());
+  /* Grupo abierto en abanico: desplazamiento (px) de cada pin y dónde estaba la cámara. */
+  const fan = useRef(null);
   const lastView = useRef({
     position: new Vector3(Infinity, 0, 0),
     quaternion: new Quaternion(),
@@ -258,22 +331,61 @@ export function PoiMarkers({
 
   useFrame(({ camera }) => {
     /*
-     * El reparto de insignias y etiquetas se rehace cada 150 ms, y solo con la
-     * cámara quieta: mientras se arrastra o se hace zoom, nada salta.
+     * El reparto de insignias y etiquetas (grupos de pines y placas) se rehace
+     * seguido, también en movimiento (ver isUpdateFrame).
      */
     const now = performance.now();
     const view = lastView.current;
-    if (!camera.position.equals(view.position) || !camera.quaternion.equals(view.quaternion)) {
+    /*
+     * «Quieta» con tolerancia: la cámara frena suave y sigue moviéndose fracciones de
+     * metro un buen rato; esperar a que pare del todo hacía que los grupos tardaran en
+     * separarse o juntarse. Un movimiento menor a 1/2000 de su altura ya no cuenta.
+     */
+    const tolerance = Math.max(camera.position.y, 0.05) / 2000;
+    if (
+      camera.position.distanceTo(view.position) > tolerance ||
+      camera.quaternion.angleTo(view.quaternion) > 0.0005
+    ) {
       view.position.copy(camera.position);
       view.quaternion.copy(camera.quaternion);
       view.still = now;
     }
-    const isUpdateFrame = now - lastUpdate.current > 150 && now - view.still > 200;
+    /* El abanico se cierra cuando la cámara se mueve de verdad. */
+    if (fan.current && !fan.current.from) fan.current.from = camera.position.clone();
+    if (fan.current && camera.position.distanceTo(fan.current.from) > tolerance * 20) {
+      fan.current = null;
+      lastUpdate.current = -Infinity;
+    }
+    /*
+     * Con la cámara quieta, cada 100 ms; en movimiento también, cada 250 ms: antes se
+     * esperaba a que parara del todo y, como frena suave por varios segundos, los
+     * grupos tardaban mucho en separarse o juntarse.
+     */
+    const isUpdateFrame = now - lastUpdate.current > (now - view.still > 90 ? 100 : 250);
     if (isUpdateFrame) lastUpdate.current = now;
+    /*
+     * Paneles de la interfaz (data-obstacle: buscador, barra de hora, dock...): un pin
+     * que queda debajo no se puede tocar ni leer, así que se oculta en vez de asomar.
+     * Se miden ANTES de tocar el DOM de los pines: leer medidas después de escribir
+     * obliga al navegador a recalcular el diseño (revisión de Corvy).
+     */
+    const panels = isUpdateFrame
+      ? [...document.querySelectorAll('[data-obstacle]')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            x: r.left - (size.left ?? 0),
+            y: r.top - (size.top ?? 0),
+            width: r.width,
+            height: r.height,
+          };
+        })
+      : [];
 
     const anchors = {};
     let order = 0;
     const items = [];
+    /* Escrituras al DOM juntas, después de medir (si se intercalan, cada medida recalcula el diseño). */
+    const occludedWrites = [];
 
     for (const [id, entry] of registry) {
       order += 1;
@@ -283,7 +395,7 @@ export function PoiMarkers({
       if (entry.selected || isUpdateFrame) {
         projected.copy(entry.anchor).project(camera);
         if (projected.z > 1) {
-          if (isUpdateFrame) element.dataset.occluded = 'true';
+          if (isUpdateFrame) occludedWrites.push([element, 'true']);
           continue;
         }
         if (entry.selected)
@@ -293,15 +405,15 @@ export function PoiMarkers({
           };
         /* El reparto se hace desde la punta del poste sin escalón. */
         projected.copy(entry.base ?? entry.anchor).project(camera);
-        const x = (projected.x * 0.5 + 0.5) * size.width;
-        const y = (-projected.y * 0.5 + 0.5) * size.height;
+        const spread = fan.current?.offsets.get(String(id));
+        const x = (projected.x * 0.5 + 0.5) * size.width + (spread?.dx ?? 0);
+        const y = (-projected.y * 0.5 + 0.5) * size.height + (spread?.dy ?? 0);
 
         if (isUpdateFrame) {
           const occluded =
             !entry.selected &&
             isOccluded(camera.position, entry.anchor, heightAt, projection, 0.003);
-          if (element.dataset.occluded !== String(occluded))
-            element.dataset.occluded = String(occluded);
+          occludedWrites.push([element, String(occluded)]);
 
           /* Ancho real de la placa (medido cuando se ve); si está oculta, estimado por letras. */
           const measured = entry.label?.getBoundingClientRect().width;
@@ -315,7 +427,7 @@ export function PoiMarkers({
             id,
             x,
             y,
-            solo: entry.selected,
+            solo: entry.selected || Boolean(spread),
             rank: entry.selected ? 1_000_000 : tourRank - order,
             /* Solo la placa del nombre: el círculo va aparte, como obstáculo para los demás. */
             rect: { x: x + dot / 2 + LABEL_GAP, y: y - STEM - dot, width: labelWidth, height: dot },
@@ -327,12 +439,31 @@ export function PoiMarkers({
       }
     }
 
+    for (const [element, value] of occludedWrites)
+      if (element.dataset.occluded !== value) element.dataset.occluded = value;
+
     if (isUpdateFrame && items.length > 0) {
       /*
        * Los pines que se pisan en pantalla se juntan en uno solo con el número
        * de lugares (se ve limpio); al acercarse se separan solos.
        */
       const groups = clusterPins(items, CLUSTER_PX * pinScale);
+      const itemById = new Map(items.map((item) => [String(item.id), item]));
+      const underPanel = (item) =>
+        Boolean(item) &&
+        panels.some(
+          (p) =>
+            item.dot.x < p.x + p.width &&
+            item.dot.x + item.dot.width > p.x &&
+            item.dot.y < p.y + p.height &&
+            item.dot.y + item.dot.height > p.y,
+        );
+      lastGroups.current = new Map(
+        [...groups].map(([leader, ids]) => [
+          String(leader),
+          ids.map((member) => itemById.get(String(member))),
+        ]),
+      );
       const leaderOf = new Map();
       for (const [leader, ids] of groups) for (const member of ids) leaderOf.set(member, leader);
       /* Una placa no tapa el círculo de otro pin ni se corta en el borde de la pantalla. */
@@ -366,6 +497,14 @@ export function PoiMarkers({
           );
         }
         if (element.dataset.compact !== compact) element.dataset.compact = compact;
+        const under = String(underPanel(itemById.get(String(id))));
+        if (element.dataset.under !== under) element.dataset.under = under;
+        /* Abanico: el pin se corre en pantalla (zoom del teléfono ya escala el estilo). */
+        const spread = fan.current?.offsets.get(String(id));
+        const left = spread ? `${spread.dx / pinScale}px` : '';
+        const top = spread ? `${spread.dy / pinScale}px` : '';
+        if (element.style.left !== left) element.style.left = left;
+        if (element.style.top !== top) element.style.top = top;
         const side = withLabel.get(id) === 'alt' ? 'left' : 'right';
         if (element.dataset.side !== side) element.dataset.side = side;
       }
@@ -376,51 +515,57 @@ export function PoiMarkers({
     }
   });
 
-  return points.features
-    .filter((feature) => visibleLayerIds.has(feature.properties.layerId))
-    .filter((feature) => layerById.has(feature.properties.layerId))
-    .map((feature) => ({ feature, ...projection.toWorld(feature.geometry.coordinates) }))
-    .filter(
-      ({ x, z }) => Math.abs(x) <= projection.width / 2 && Math.abs(z) <= projection.depth / 2,
-    )
-    .map(({ feature, x, z }) => {
-      const { id, layerId } = feature.properties;
-      /* Sobre lo que se ve: un punto en un puente queda en su tablero, no en el fondo. */
-      const y = surfaceAt(x, z);
-      const kind = kindOf(feature);
-      const spot = spots.get(id);
+  return (
+    points.features
+      .filter((feature) => visibleLayerIds.has(feature.properties.layerId))
+      .filter((feature) => layerById.has(feature.properties.layerId))
+      .map((feature) => ({ feature, ...projection.toWorld(feature.geometry.coordinates) }))
+      /* Hasta el borde de contexto (POI_MARGIN_KM km): ahí también van lugares, como la cervecería. */
+      .filter(
+        ({ x, z }) =>
+          Math.abs(x) <= projection.width / 2 + POI_MARGIN_KM &&
+          Math.abs(z) <= projection.depth / 2 + POI_MARGIN_KM,
+      )
+      .map(({ feature, x, z }) => {
+        const { id, layerId } = feature.properties;
+        /* Sobre lo que se ve: un punto en un puente queda en su tablero, no en el fondo. */
+        const y = surfaceAt(x, z);
+        const kind = kindOf(feature);
+        const spot = spots.get(id);
 
-      const onSelect = handlerFor(id);
+        const onSelect = handlerFor(id);
 
-      const isSecret =
-        Boolean(feature.properties?.secret) && !useUserStore.getState().isSecretDiscovered(id);
+        const isSecret =
+          Boolean(feature.properties?.secret) && !useUserStore.getState().isSecretDiscovered(id);
 
-      return (
-        <group key={id}>
-          {!isSecret && kind && spot && (
-            <PoiModel
-              kind={kind}
-              position={[spot.x, spot.y - (spot.edge || spot.span ? 0 : 0.002), spot.z]}
-              size={spot.scale}
-              rotationY={spot.angle}
+        return (
+          <group key={id}>
+            {/* El modelo se ve siempre (es parte del paisaje): lo secreto es el nombre y la ficha. */}
+            {kind && spot && (
+              <PoiModel
+                kind={kind}
+                position={[spot.x, spot.y - (spot.edge || spot.span ? 0 : 0.002), spot.z]}
+                size={spot.scale}
+                rotationY={spot.angle}
+                onSelect={onSelect}
+              />
+            )}
+            <PoiPin
+              position={spot?.edge ? [spot.x, spot.y, spot.z] : [x, y, z]}
+              layer={layerById.get(layerId)}
+              id={id}
+              name={feature.properties.name}
+              icon={feature.properties.icon}
+              registry={registry}
+              selected={selected.has(id)}
               onSelect={onSelect}
+              state={getPoiState(id)}
+              stop={tour.indexOf(Number(id)) + 1}
+              isSecret={isSecret}
+              scale={pinScale}
             />
-          )}
-          <PoiPin
-            position={spot?.edge ? [spot.x, spot.y, spot.z] : [x, y, z]}
-            layer={layerById.get(layerId)}
-            id={id}
-            name={feature.properties.name}
-            icon={feature.properties.icon}
-            registry={registry}
-            selected={selected.has(id)}
-            onSelect={onSelect}
-            state={getPoiState(id)}
-            stop={tour.indexOf(Number(id)) + 1}
-            isSecret={isSecret}
-            scale={pinScale}
-          />
-        </group>
-      );
-    });
+          </group>
+        );
+      })
+  );
 }

@@ -56,8 +56,14 @@ describe('Pathfinder', () => {
     const withBridge = new Pathfinder([WEST, EAST, crossing({ bridge: true })], { water });
     expect(withBridge.findPath([-71.81, -37.7], [-71.79, -37.7])).not.toBeNull();
 
+    /*
+     * Sin puente: llega hasta donde termina su camino, en la orilla de partida, y se queda
+     * ahí (antes devolvía null y la mascota se teletransportaba al otro lado).
+     */
     const roadNoBridge = new Pathfinder([WEST, EAST, crossing()], { water });
-    expect(roadNoBridge.findPath([-71.81, -37.7], [-71.79, -37.7])).toBeNull();
+    const stuck = roadNoBridge.findPath([-71.81, -37.7], [-71.79, -37.7]);
+    expect(stuck).not.toBeNull();
+    expect(stuck.every(([lng]) => lng < -71.8)).toBe(true);
   });
 
   it('never snaps a point to a road across the water', () => {
@@ -152,5 +158,39 @@ describe('smoothPath', () => {
     expect(out.at(-1)).toEqual([1, 1]);
     expect(out.length).toBeGreaterThan(path.length);
     expect(out).not.toContainEqual([1, 0]);
+  });
+});
+
+describe('waterTest with a grid', () => {
+  it('answers exactly like the polygon test on a big, wavy lake with an island', () => {
+    /* Lago de 600 vértices (con grilla) y una isla cuadrada. */
+    const outer = Array.from({ length: 600 }, (_, k) => {
+      const a = (k / 600) * Math.PI * 2;
+      const r = 1 + 0.15 * Math.sin(a * 9);
+      return [Math.cos(a) * r, Math.sin(a) * r];
+    });
+    const island = [
+      [-0.2, -0.2],
+      [0.2, -0.2],
+      [0.2, 0.2],
+      [-0.2, 0.2],
+    ];
+    const fast = waterTest([{ outer, holes: [island] }]);
+    const inside = (p, ring) => {
+      let hit = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+        const [xi, yi] = ring[i];
+        const [xj, yj] = ring[j];
+        if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi)
+          hit = !hit;
+      }
+      return hit;
+    };
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2.6 - 1.3;
+    for (let k = 0; k < 5000; k += 1) {
+      const p = [random(), random()];
+      expect(fast(p)).toBe(inside(p, outer) && !inside(p, island));
+    }
   });
 });

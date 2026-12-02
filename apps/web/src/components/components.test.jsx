@@ -49,30 +49,26 @@ describe('Dock', () => {
     fireEvent.click(screen.getByRole('button', { name: /Época/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Acercar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Alejar' }));
-    fireEvent.click(screen.getByRole('button', { name: /Ajustes/ }));
     expect(onHome).toHaveBeenCalledTimes(1);
-    expect(onPanel.mock.calls.map(([name]) => name)).toEqual(['mobile', 'epoch', 'settings']);
+    expect(onPanel.mock.calls.map(([name]) => name)).toEqual(['mobile', 'epoch']);
     expect(onZoomIn).toHaveBeenCalledTimes(1);
     expect(onZoomOut).toHaveBeenCalledTimes(1);
-    const progress = screen.getByRole('progressbar', { name: 'Tu recorrido' });
-    expect(progress.getAttribute('aria-valuenow')).toBe('1');
-    expect(progress.textContent).toContain('1 de 4');
+    /* El avance se lee en el nombre del botón (su texto), no como barra de progreso. */
+    const progress = screen.getByRole('button', { name: /1 de 4/ });
+    expect(progress.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('marks the open panel and has no accessibility violations', async () => {
-    const { container } = renderDock({ panel: 'settings' });
-    expect(screen.getByRole('button', { name: /Ajustes/ }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
-    expect(screen.getByRole('button', { name: /Época/ }).getAttribute('aria-pressed')).toBe(
-      'false',
-    );
+    const { container } = renderDock({ panel: 'epoch' });
+    expect(screen.getByRole('button', { name: /Época/ }).getAttribute('aria-pressed')).toBe('true');
+    // Los ajustes del visitante ya no están en la barra: se configuran desde el panel de administración.
+    expect(screen.queryByRole('button', { name: /Ajustes/ })).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
   });
 
   it('hides the progress when the data defines no tour', () => {
     renderDock();
-    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Pasaporte/ })).toBeNull();
   });
 });
 

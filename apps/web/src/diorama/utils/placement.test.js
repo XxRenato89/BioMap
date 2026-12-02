@@ -128,3 +128,21 @@ describe('riverCrossing', () => {
     expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.08);
   });
 });
+
+describe('shoreSpot on a peninsula tip', () => {
+  it('slides the model along the shore until its whole footprint is on land', () => {
+    /* Península angosta hacia +x (tierra solo donde |z| < 0,06 y x < 1): agua alrededor. */
+    const ground = {
+      heightAt: () => 0,
+      isWater: (wx, wz) => !(Math.abs(wz) < 0.06 && wx < 1),
+    };
+    const spot = shoreSpot(0.98, 0, 0.05, ground);
+    expect(spot).not.toBeNull();
+    const [sin, cos] = [Math.sin(spot.angle), Math.cos(spot.angle)];
+    for (const lx of [-0.045, 0, 0.045])
+      for (const lz of [-0.035, 0])
+        expect(ground.isWater(spot.x + cos * lx + sin * lz, spot.z - sin * lx + cos * lz)).toBe(
+          false,
+        );
+  });
+});

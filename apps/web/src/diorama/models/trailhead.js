@@ -1,5 +1,5 @@
 import { Group } from 'three';
-import { box, cyl, mat, prism, wood } from './materials.js';
+import { box, cyl, mat, prism, signText, wood } from './materials.js';
 
 /**
  * Inicio de sendero de un parque: arco de troncos con su letrero, un panel
@@ -14,6 +14,9 @@ export function buildTrailhead() {
   [-1.1, 1.1].forEach((x) => g.add(cyl(0.16, 0.18, 2.8, 7, wood(), x, 1.45, 1.2)));
   g.add(box(2.8, 0.22, 0.26, wood(), 0, 2.85, 1.2));
   g.add(box(1.8, 0.5, 0.08, mat('signGreen', 0x2f5d43), 0, 2.4, 1.32));
+  const name = signText('SENDERO', 1.7, 0.42);
+  name.position.set(0, 2.4, 1.37);
+  g.add(name);
   /* Panel informativo con techo. */
   g.add(cyl(0.06, 0.06, 1.6, 5, wood(), 1.9, 0.8, -0.6));
   g.add(cyl(0.06, 0.06, 1.6, 5, wood(), 2.9, 0.8, -0.6));

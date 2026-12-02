@@ -1,5 +1,5 @@
 import { ConeGeometry, Group } from 'three';
-import { box, cyl, mat, part, prism, white } from './materials.js';
+import { box, cyl, mat, part, prism, signText, white } from './materials.js';
 
 /*
  * Lugares junto a la Presa Angostura, en low-poly y en metros, según sus fotos
@@ -80,6 +80,12 @@ function infoBoard(g, x, z, angle = 0) {
   board.add(box(2.6, 1.4, 0.08, signPanel(), 0, 1.5, 0));
   board.add(box(1.2, 1, 0.09, mat('placeMap', 0x7fb069), -0.55, 1.5, 0));
   board.add(box(2.6, 0.25, 0.09, signBlue(), 0, 2.3, 0));
+  const title = signText('ANGOSTURA DEL BIOBÍO', 2.5, 0.22, {
+    background: '#1f4f9c',
+    color: '#ffffff',
+  });
+  title.position.set(0, 2.3, 0.05);
+  board.add(title);
   board.position.set(x, 0, z);
   board.rotation.y = angle;
   g.add(board);

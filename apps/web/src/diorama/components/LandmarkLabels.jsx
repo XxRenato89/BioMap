@@ -89,7 +89,7 @@ export function LandmarkLabels({ labels = [], heightAt, projection }) {
               if (element) elements.current.set(label.id, element);
               else elements.current.delete(label.id);
             }}
-            className="map-label pointer-events-none select-none text-sm font-bold text-white/90 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-sm border border-white/15 whitespace-nowrap transition-opacity duration-200 data-[hidden=true]:opacity-0 data-[kind=road]:rounded-md data-[kind=road]:bg-[#f2c14e] data-[kind=road]:text-[#1d231c] data-[kind=road]:border-2 data-[kind=road]:border-[#1d231c] data-[kind=road]:tracking-wide"
+            className="map-label pointer-events-none select-none text-sm font-bold text-white/90 px-2 py-0.5 rounded-full bg-forest-dark/80 border border-white/15 whitespace-nowrap transition-opacity duration-200 data-[hidden=true]:opacity-0 data-[kind=road]:rounded-md data-[kind=road]:bg-[#f2c14e] data-[kind=road]:text-[#1d231c] data-[kind=road]:border-2 data-[kind=road]:border-[#1d231c] data-[kind=road]:tracking-wide"
             data-kind={label.kind}
             data-hidden="true"
           >

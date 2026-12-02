@@ -47,23 +47,35 @@ function birdGeometry() {
  * y su ritmo, alternando aleteo y planeo.
  */
 export default function Birds() {
-  const { projection } = useDiorama();
+  const { projection, heightAt } = useDiorama();
   const tier = useRenderStore((state) => state.tier);
   const birds = useMemo(() => {
     const random = seeded(73);
     return FLOCKS.flatMap(({ center, radius, count }) => {
       const { x, z } = projection.toWorld(center);
-      return Array.from({ length: count }, () => ({
-        x,
-        z,
-        radius: radius * (0.6 + random() * 0.5),
-        height: metersToY(RESERVOIR.level + 40 + random() * 80),
-        speed: (0.05 + random() * 0.04) * (random() < 0.5 ? 1 : -1),
-        phase: random() * Math.PI * 2,
-        flap: 7 + random() * 3,
-      }));
+      return Array.from({ length: count }, () => {
+        const r = radius * (0.6 + random() * 0.5);
+        /* Siempre sobre el cerro más alto de su círculo: antes atravesaban las laderas. */
+        let ground = 0;
+        for (let k = 0; k < 24; k += 1) {
+          const a = (k / 24) * Math.PI * 2;
+          ground = Math.max(ground, heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r));
+        }
+        return {
+          x,
+          z,
+          radius: r,
+          height: Math.max(
+            metersToY(RESERVOIR.level + 40 + random() * 80),
+            ground + metersToY(45 + random() * 40) - metersToY(0),
+          ),
+          speed: (0.05 + random() * 0.04) * (random() < 0.5 ? 1 : -1),
+          phase: random() * Math.PI * 2,
+          flap: 7 + random() * 3,
+        };
+      });
     });
-  }, [projection]);
+  }, [projection, heightAt]);
 
   const mesh = useMemo(() => {
     const instanced = new InstancedMesh(

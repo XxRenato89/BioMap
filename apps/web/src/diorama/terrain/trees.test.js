@@ -19,10 +19,9 @@ describe('TREE_MODELS', () => {
     },
   );
 
-  it.each(TREE_KINDS)('%s: the close-up model is richer but stays within budget', (kind) => {
-    const { detailed, simple } = TREE_MODELS[kind];
-    expect(triangles(detailed)).toBeGreaterThan(triangles(simple) * 2);
-    expect(triangles(detailed)).toBeLessThan(400);
-    expect(triangles(simple)).toBeLessThanOrEqual(48);
+  it.each(TREE_KINDS)('%s: one model, near and far, within budget', (kind) => {
+    expect(Object.keys(TREE_MODELS[kind])).toEqual(['detailed']);
+    /* El modelo completo de Quaternius (sin simplificar): solo se dibuja cerca y con cupo. */
+    expect(triangles(TREE_MODELS[kind].detailed)).toBeLessThan(2500);
   });
 });

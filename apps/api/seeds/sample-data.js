@@ -67,8 +67,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'history',
     name: 'Sector Lo Nieve',
     description: draft('Localidad rural junto al río Huequecura, al norte del embalse.'),
-    lng: -71.766676,
-    lat: -37.701958,
+    lng: -71.7656,
+    lat: -37.699,
     secret: true,
   },
   {
@@ -77,8 +77,8 @@ export const SAMPLE_POINTS = [
     description: draft(
       'Área natural junto a la central y el embalse, con senderos entre bosque nativo, playas, campings y un mirador.',
     ),
-    lng: -71.8154768,
-    lat: -37.7106418,
+    lng: -71.8155,
+    lat: -37.7087,
     tourStop: 2,
   },
   {
@@ -88,8 +88,8 @@ export const SAMPLE_POINTS = [
       'Colección de árboles junto a la playa de Quilaco, en la ribera sur del embalse.',
     ),
     /* El pin de Google cae en el letrero de la entrada; el sendero va por el bosque al poniente. */
-    lng: -71.79434,
-    lat: -37.74261,
+    lng: -71.7945,
+    lat: -37.7442,
   },
   {
     layerSlug: 'ecology',
@@ -120,8 +120,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'tourism',
     name: 'Mirador Central Angostura',
     description: draft('Vista a la represa, junto al Biobío al pie de la presa.'),
-    lng: -71.81516,
-    lat: -37.7102651,
+    lng: -71.814,
+    lat: -37.7103,
   },
   {
     layerSlug: 'tourism',
@@ -160,8 +160,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'tourism',
     name: 'Playa Quilaco',
     description: draft('Playa pública en la ribera sur del embalse, junto al Arboretum.'),
-    lng: -71.7939082,
-    lat: -37.7415318,
+    lng: -71.7966,
+    lat: -37.7431,
     tourStop: 4,
   },
   {
@@ -177,8 +177,8 @@ export const SAMPLE_POINTS = [
     layerSlug: 'tourism',
     name: 'Camping Trompelhueno de Quilaco',
     description: draft('Camping y playa en la ribera sur del embalse, con quinchos de paja.'),
-    lng: -71.79239,
-    lat: -37.7426992,
+    lng: -71.7909,
+    lat: -37.7442,
   },
   {
     layerSlug: 'tourism',
@@ -187,13 +187,22 @@ export const SAMPLE_POINTS = [
     lng: -71.767142,
     lat: -37.702461,
   },
+  /*
+   * Pedido de Colbún (29-11-2026). Coordenadas del sitio de Turismo de la Municipalidad
+   * de Santa Bárbara (datos estructurados de la ficha), altitud ~375 m (Copernicus 373 m,
+   * SRTM 381 m). La maqueta detallada se amplió hacia el este (hasta -71,725) para que
+   * quede ~1,5 km dentro, con relieve y foto nítidos. Ver docs/referencias.md.
+   */
   {
     layerSlug: 'tourism',
     name: 'Cervecería Huequecura',
-    description:
-      'Cervecería artesanal ubicada en Ruta Q-685, Parcela 15, Fundo Lo Nieve, junto al río Huequecura.',
+    description: draft(
+      'Cervecería artesanal en el Fundo Lo Nieve, Ruta Q-685. Elabora con agua de deshielo cordillerano y sabores locales como maqui y miel; su nombre viene del río Huequecura. Desde el verano de 2022 tiene un patio cervecero para probar sus cervezas, con apoyo del Centro de Emprendimiento Colbún.',
+    ),
     lng: -71.741954,
     lat: -37.681863,
+    modelKind: 'brewery',
+    icon: 'brewery',
   },
 ];
 
