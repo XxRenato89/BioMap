@@ -32,7 +32,7 @@ export function useDiorama() {
  * tampoco (a esa distancia un árbol mide un par de píxeles y solo parpadea:
  * el bosque lo muestra la textura). El shader los achica antes de ocultarlos.
  */
-const TILES = 8;
+const TILES = 4;
 export const TREE_VIEW_KM = 35;
 const tileCenter = new Vector3();
 
@@ -128,8 +128,9 @@ function TreeSet({ kind, trees, materials, settings, castShadow }) {
 /**
  * Relieve de la maqueta: mallas optimizadas generadas una sola vez al inicio.
  */
-function Terrain({ terrain, material, castShadow }) {
-  return terrain.near.map((geometry) => (
+function Terrain({ terrain, material, castShadow, low }) {
+  const meshes = low && terrain.far?.length ? terrain.far : terrain.near;
+  return meshes.map((geometry) => (
     <mesh
       key={geometry.uuid}
       geometry={geometry}
@@ -271,6 +272,8 @@ function ShowcaseLights({ shadows, size, water }) {
  * @param {{ shadows?: boolean, forest?: boolean }} props
  */
 export default memo(function DioramaScene({ shadows = false, forest = false }) {
+  const tier = useRenderStore((state) => state.tier);
+  const activeShadows = shadows && TIERS[tier].shadows;
   const diorama = useDiorama();
   const { projection, materials } = diorama;
   const contours = useViewerStore((state) => state.contours);
@@ -285,8 +288,8 @@ export default memo(function DioramaScene({ shadows = false, forest = false }) {
   }, [contours, materials, invalidate]);
   return (
     <group>
-      <ShowcaseLights shadows={shadows} size={projection} water={materials.water} />
-      <Terrain terrain={diorama.terrain} material={materials.terrain} castShadow={shadows} />
+      <ShowcaseLights shadows={activeShadows} size={projection} water={materials.water} />
+      <Terrain terrain={diorama.terrain} material={materials.terrain} castShadow={activeShadows} low={tier === "low"} />
       {diorama.context && (
         <mesh
           geometry={diorama.context.geometry}
@@ -296,29 +299,29 @@ export default memo(function DioramaScene({ shadows = false, forest = false }) {
       )}
       {diorama.water && <Water geometry={diorama.water} material={materials.water} />}
       {forest && diorama.forest && (
-        <Forest forest={diorama.forest} materials={forestMaterials} castShadow={shadows} />
+        <Forest forest={diorama.forest} materials={forestMaterials} castShadow={activeShadows} />
       )}
       {forest && diorama.rocks?.count > 0 && (
-        <Rocks rocks={diorama.rocks} material={materials.rock} castShadow={shadows} />
+        <Rocks rocks={diorama.rocks} material={materials.rock} castShadow={activeShadows} />
       )}
       <mesh geometry={diorama.roads} material={materials.road} receiveShadow />
       <mesh
         geometry={diorama.bridges}
         material={materials.bridge}
-        castShadow={shadows}
+        castShadow={activeShadows}
         receiveShadow
       />
       <mesh
         geometry={diorama.buildings}
         material={materials.building}
-        castShadow={shadows}
+        castShadow={activeShadows}
         receiveShadow
       />
       <PathPainter />
       {forest && <Birds />}
       {forest && <Wildlife />}
       <QuibarBoat />
-      <AngosturaDam shadows={shadows} />
+      <AngosturaDam shadows={activeShadows} />
     </group>
   );
 });

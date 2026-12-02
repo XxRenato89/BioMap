@@ -13,11 +13,11 @@ import { create } from 'zustand';
 export const TIERS = {
   low: {
     dprMoving: 1,
-    dprStill: 1.5,
-    finestStep: 2,
-    maxErrorPx: 3,
-    vertexBudget: 1_500_000,
-    forest: { spacing: 0.03, max: 40_000, nearRadius: 0.6, nearMax: 6_000 },
+    dprStill: 1,
+    finestStep: 4,
+    maxErrorPx: 5,
+    vertexBudget: 400_000,
+    forest: { spacing: 0.055, max: 8_000, nearRadius: 0.45, nearMax: 400 },
     shadows: false,
   },
   medium: {
@@ -69,9 +69,17 @@ export function stepTier(name, direction) {
  *
  * @param {Storage | null} storage
  */
+export function guessTier() {
+  if (typeof navigator === 'undefined') return DEFAULT_TIER;
+  const cores = navigator.hardwareConcurrency ?? 8;
+  const mem = navigator.deviceMemory ?? 8;
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  return cores <= 4 || mem <= 4 || coarse ? 'low' : DEFAULT_TIER;
+}
+
 export function loadTier(storage) {
   try {
-    return parseQuality(storage?.getItem(STORAGE_KEY) ?? undefined) ?? DEFAULT_TIER;
+    return parseQuality(storage?.getItem(STORAGE_KEY) ?? undefined) ?? guessTier();
   } catch {
     return DEFAULT_TIER;
   }

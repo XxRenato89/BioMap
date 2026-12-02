@@ -3,6 +3,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useState } from 'react';
 import { ACESFilmicToneMapping } from 'three';
 import { setFrameRequester } from '../utils/frame.js';
+import { TIERS, useRenderStore } from '../utils/quality.js';
 
 /**
  * Deja disponible `requestFrame()` fuera del canvas (por ejemplo, al
@@ -46,30 +47,36 @@ const deviceDpr = () =>
  * @param {{ eventSource: import('react').RefObject<HTMLElement> }} props
  */
 export default function DioramaCanvas({ eventSource }) {
-  const [dpr, setDpr] = useState(deviceDpr);
+  const tier = useRenderStore((state) => state.tier);
+  const tierDpr = useRenderStore((state) => (state.moving ? TIERS[state.tier].dprMoving : TIERS[state.tier].dprStill));
+  const stepTier = useRenderStore((state) => state.stepTier);
+  const [declined, setDeclined] = useState(false);
+  const tierConfig = TIERS[tier];
+  const targetDpr = declined ? 1 : Math.min(deviceDpr(), tierDpr);
   return (
     <Canvas
       className="!absolute inset-0 z-0 pointer-events-none"
       eventSource={eventSource}
       eventPrefix="client"
       frameloop="demand"
-      dpr={dpr}
-      shadows
+      dpr={targetDpr}
+      shadows={tierConfig.shadows}
       gl={{
-        antialias: true,
+        antialias: false,
         powerPreference: 'high-performance',
         toneMapping: ACESFilmicToneMapping,
-        logarithmicDepthBuffer: true,
+        logarithmicDepthBuffer: false,
       }}
     >
       <RendererSetup />
       <FrameBridge />
       <PerformanceMonitor
         onDecline={() => {
-          setDpr(1);
+          setDeclined(true);
+          stepTier(-1);
         }}
         onIncline={() => {
-          setDpr(deviceDpr());
+          setDeclined(false);
         }}
       />
       <View.Port />
