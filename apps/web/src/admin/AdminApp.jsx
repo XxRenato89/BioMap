@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Compass, Eye, EyeOff, Layers, Lock, MapPin, ShieldCheck, User } from 'lucide-react';
 import { adminApi } from './api.js';
 import AuditView from './AuditView.jsx';
 import LayersView from './LayersView.jsx';
@@ -117,6 +118,7 @@ export default function AdminApp() {
 function Login({ onLogin }) {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -135,36 +137,128 @@ function Login({ onLogin }) {
   };
 
   return (
-    <form
-      onSubmit={submit}
-      className="mx-auto mt-24 flex max-w-sm flex-col gap-4 rounded-2xl bg-white p-8 shadow-lg"
-    >
-      <h1 className="m-0 font-display text-2xl font-extrabold text-forest">BioMap</h1>
-      <p className="m-0 text-muted">Panel de administración</p>
-      {error && <Notice tone="error">{error}</Notice>}
-      <Field label="Usuario">
-        <input
-          className={inputClass}
-          autoComplete="username"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          required
+    <div className="flex min-h-screen bg-[#f3f9ff]">
+      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-[#14334d] via-[#163d5c] to-[#0d2235] p-12 text-white lg:flex">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-15"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 20% 20%, #8dc63f 0%, transparent 45%), radial-gradient(circle at 85% 80%, #1c75bc 0%, transparent 50%)',
+          }}
         />
-      </Field>
-      <Field label="Contraseña">
-        <input
-          className={inputClass}
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
-      </Field>
-      <Button type="submit" disabled={busy}>
-        {busy ? 'Entrando…' : 'Entrar'}
-      </Button>
-    </form>
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/20 backdrop-blur-sm">
+            <Compass className="h-6 w-6 text-[#8dc63f]" />
+          </div>
+          <div>
+            <span className="block font-display text-xl font-bold tracking-tight">BioMap</span>
+            <span className="block text-xs text-white/70">Colbún · Cuenca del Maule</span>
+          </div>
+        </div>
+
+        <div className="relative z-10 max-w-md space-y-6">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-[#8dc63f]">
+            Panel de Gestión Territorial
+          </span>
+          <h2 className="m-0 font-display text-4xl font-extrabold leading-tight tracking-tight">
+            Administra el mapa 3D de Angostura y Colbún
+          </h2>
+          <p className="m-0 text-sm leading-relaxed text-white/75">
+            Gestiona puntos de interés, galerías fotográficas, capas temáticas y recorridos del visor interactivo en tiempo real.
+          </p>
+
+          <div className="space-y-3 pt-2">
+            <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 backdrop-blur-sm">
+              <MapPin className="h-5 w-5 shrink-0 text-[#8dc63f]" />
+              <span className="text-sm text-white/90">Edición de lugares, coordenadas y paradas</span>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 backdrop-blur-sm">
+              <Layers className="h-5 w-5 shrink-0 text-[#1c75bc]" />
+              <span className="text-sm text-white/90">Control de capas de historia, ecología y turismo</span>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 backdrop-blur-sm">
+              <ShieldCheck className="h-5 w-5 shrink-0 text-[#8dc63f]" />
+              <span className="text-sm text-white/90">Auditoría de cambios y métricas del kiosco</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 text-xs text-white/50">
+          BioMap · Uso exclusivo para administradores autorizados
+        </div>
+      </div>
+
+      <div className="flex flex-1 flex-col items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-md rounded-2xl border border-[#14334d]/10 bg-white p-8 shadow-xl shadow-[#14334d]/5">
+          <div className="mb-6 flex items-center gap-3 lg:hidden">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#14334d] text-[#8dc63f]">
+              <Compass className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="m-0 font-display text-xl font-extrabold text-[#14334d]">BioMap</h1>
+              <p className="m-0 text-xs text-muted">Colbún · Panel de administración</p>
+            </div>
+          </div>
+
+          <div className="mb-6">
+            <h1 className="m-0 font-display text-2xl font-extrabold text-[#14334d]">
+              Iniciar sesión
+            </h1>
+            <p className="mt-1 text-sm text-muted">
+              Ingresa tus credenciales para acceder al panel.
+            </p>
+          </div>
+
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            {error && <Notice tone="error">{error}</Notice>}
+
+            <Field label="Usuario">
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  className={`${inputClass} pl-9`}
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                />
+              </div>
+            </Field>
+
+            <Field label="Contraseña">
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  className={`${inputClass} pl-9 pr-10`}
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 transition hover:text-[#14334d]"
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </Field>
+
+            <Button
+              type="submit"
+              disabled={busy}
+              className="mt-2 w-full bg-[#14334d] py-2.5 text-white hover:bg-[#1c75bc]"
+            >
+              {busy ? 'Entrando…' : 'Entrar'}
+            </Button>
+          </form>
+        </div>
+      </div>
+    </div>
   );
 }
 

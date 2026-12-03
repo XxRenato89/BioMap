@@ -63,9 +63,15 @@ export function speakWithBrowser(text, synth = window.speechSynthesis) {
 /* Se apaga si la API avisa que no tiene la voz configurada: no se vuelve a pedir. */
 let serverVoice = true;
 
+/* Audios pre-generados con la voz de Quibar (PJ Amigable v2) para frases fijas. */
+const STATIC_CLIPS = {
+  '¡Hola! Soy Quibar, tu guía. Toca un lugar del mapa y te llevo corriendo.':
+    '/audio/quibar-hola.wav',
+};
+
 /**
- * Dice el texto con la voz de Quibar: el audio de ElevenLabs si la API lo da;
- * si no, la voz del navegador. Devuelve cómo callarlo.
+ * Dice el texto con la voz de Quibar: clip pre-generado si existe, el audio de
+ * la API si está disponible o, si no, la voz del navegador. Devuelve cómo callarlo.
  *
  * @param {string} text
  * @param {{ synth?: SpeechSynthesis, fetchImpl?: typeof fetch, createAudio?: (url: string) => HTMLAudioElement }} [options]
@@ -82,9 +88,11 @@ export function speakAsQuibar(
   const browser = () => {
     if (!stopped && synth) stopBrowser = speakWithBrowser(text, synth);
   };
-  if (!serverVoice) {
-    browser();
-  } else {
+  const playApiOrBrowser = () => {
+    if (!serverVoice) {
+      browser();
+      return;
+    }
     fetchImpl('/api/tts', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -100,7 +108,18 @@ export function speakAsQuibar(
         await audio.play();
       })
       .catch(browser);
+  };
+
+  const staticClip = STATIC_CLIPS[text];
+  if (staticClip) {
+    audio = createAudio(staticClip);
+    Promise.resolve(audio.play()).catch(() => {
+      if (!stopped) playApiOrBrowser();
+    });
+  } else {
+    playApiOrBrowser();
   }
+
   return () => {
     stopped = true;
     audio?.pause();

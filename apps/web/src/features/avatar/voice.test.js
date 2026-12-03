@@ -81,6 +81,24 @@ describe('speakAsQuibar', () => {
     expect(audio.pause).toHaveBeenCalled();
   });
 
+  it('plays the pre-generated hello clip without calling the API or browser voice', async () => {
+    const audio = { play: vi.fn(async () => {}), pause: vi.fn() };
+    const fetchImpl = vi.fn();
+    const synth = fakeSynth();
+    const createAudio = vi.fn(() => audio);
+    const stop = speakAsQuibar(
+      '¡Hola! Soy Quibar, tu guía. Toca un lugar del mapa y te llevo corriendo.',
+      { synth, fetchImpl, createAudio },
+    );
+    await flush();
+    expect(createAudio).toHaveBeenCalledWith('/audio/quibar-hola.wav');
+    expect(audio.play).toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(synth.speak).not.toHaveBeenCalled();
+    stop();
+    expect(audio.pause).toHaveBeenCalled();
+  });
+
   it('falls back to the browser voice without a configured voice, and stops asking', async () => {
     globalThis.SpeechSynthesisUtterance = class {
       constructor(text) {
